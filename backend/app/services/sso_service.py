@@ -35,6 +35,16 @@ class SSOService:
             request.scope.get("user")
         )
 
+        # TEST MODE: If SSO_TEST_MODE is enabled, use current Windows user
+        test_mode = os.getenv("SSO_TEST_MODE", "false").lower() == "true"
+        if not username and test_mode:
+            import getpass
+            try:
+                username = getpass.getuser()  # Get current Windows username
+                print(f"[SSO TEST MODE] Using current Windows user: {username}")
+            except Exception:
+                pass
+
         if not username:
             return None
 
