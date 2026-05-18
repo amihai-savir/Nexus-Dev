@@ -173,8 +173,45 @@ Once running, visit:
 | Search | ✅ Unified hybrid search | ✅ Search page | ✅ |
 | Governance | ✅ Rules / Alerts / Health / Staleness check | ✅ Rules + Alerts UI | ✅ |
 | **Data Import** | ✅ Confluence XML/HTML + Jira CSV/JSON | ✅ Import page with file upload + data preview | ✅ |
+| **Enhanced Documents** | ✅ Rich editor, hierarchy, attachments, permissions | ✅ TipTap editor + tree view + file uploads | ⏳ |
+| **AI Assistant** | ⏳ Placeholder (IT AIA integration pending) | ⏳ UI ready | ⏳ |
 
 **55/55 backend integration tests passing** (29 core + 26 import).
+
+### Enhanced Document Hub (v0.3.0)
+
+**Rich Text Editor** (TipTap):
+- Full formatting: Bold, italic, underline, strikethrough, code
+- Headings (H1-H6), lists (bullet, numbered), blockquotes
+- Text alignment, colors (8 colors), highlighting
+- Tables with add/delete rows/columns
+- Images, links, horizontal rules
+- Subscript, superscript
+- Undo/redo
+
+**Hierarchical Structure**:
+- Spaces → Sections → Pages → Sub-pages (unlimited nesting)
+- Collapsible tree view with expand/collapse
+- Drag-to-reorder (order_index)
+- Context menu for quick actions
+
+**File Attachments**:
+- Upload files to pages (100MB limit)
+- Supported: Documents (PDF, Office), images, archives, code files
+- Download, preview, delete attachments
+- File metadata: size, upload date, uploader
+
+**Permissions System**:
+- 4 levels: VIEW, COMMENT, EDIT, ADMIN
+- Per-page permissions for specific users or all users
+- Page author always has ADMIN access
+- Permission inheritance from space/section (planned)
+
+**Audit Trail**:
+- Track page author, last editor
+- Created/modified timestamps
+- Version history with change summaries
+- Diff view (planned)
 
 ### Data Import
 

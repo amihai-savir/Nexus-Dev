@@ -98,7 +98,10 @@ class DocumentService:
             content=data.content,
             content_plain=content_plain,
             section_id=data.section_id,
+            parent_page_id=data.parent_page_id,
+            order_index=data.order_index,
             author_id=author_id,
+            last_edited_by_id=author_id,
             sensitivity=data.sensitivity,
         )
         self.db.add(page)
@@ -146,6 +149,9 @@ class DocumentService:
 
         if data.content is not None:
             page.content_plain = self._extract_plain_text(data.content)
+
+        # Update last editor
+        page.last_edited_by_id = author_id
 
         # Create new version
         version = PageVersion(

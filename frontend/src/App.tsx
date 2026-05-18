@@ -5,7 +5,7 @@ import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
-import DocumentsPage from './pages/DocumentsPage';
+import EnhancedDocumentsPage from './pages/EnhancedDocumentsPage';
 import WorkItemsPage from './pages/WorkItemsPage';
 import BoardPage from './pages/BoardPage';
 import SearchPage from './pages/SearchPage';
@@ -37,7 +37,7 @@ export default function App() {
             <Layout>
               <Routes>
                 <Route path="/" element={<DashboardPage />} />
-                <Route path="/documents/*" element={<DocumentsPage />} />
+                <Route path="/documents/*" element={<EnhancedDocumentsPage />} />
                 <Route path="/work/*" element={<WorkItemsPage />} />
                 <Route path="/board/:boardId" element={<BoardPage />} />
                 <Route path="/search" element={<SearchPage />} />

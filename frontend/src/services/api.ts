@@ -54,12 +54,30 @@ export const documentsApi = {
   deleteSpace: (id: number) => api.delete(`/documents/spaces/${id}`),
   getSections: (spaceId: number) => api.get(`/documents/spaces/${spaceId}/sections`),
   createSection: (data: { name: string; space_id: number; description?: string }) => api.post('/documents/sections', data),
+  deleteSection: (id: number) => api.delete(`/documents/sections/${id}`),
   getPages: (sectionId: number) => api.get(`/documents/sections/${sectionId}/pages`),
-  createPage: (data: { title: string; content?: string; section_id: number }) => api.post('/documents/pages', data),
+  createPage: (data: { title: string; content?: string; section_id: number; parent_page_id?: number }) => api.post('/documents/pages', data),
   getPage: (id: number) => api.get(`/documents/pages/${id}`),
-  updatePage: (id: number, data: { title?: string; content?: string; change_summary?: string }) => api.put(`/documents/pages/${id}`, data),
+  getPageDetail: (id: number) => api.get(`/documents/pages/${id}/detail`),
+  updatePage: (id: number, data: { title?: string; content?: string; change_summary?: string; parent_page_id?: number; order_index?: number }) => api.put(`/documents/pages/${id}`, data),
   deletePage: (id: number) => api.delete(`/documents/pages/${id}`),
   getPageVersions: (id: number) => api.get(`/documents/pages/${id}/versions`),
+  // Attachments
+  uploadAttachment: (pageId: number, file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post(`/documents/pages/${pageId}/attachments`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  getAttachments: (pageId: number) => api.get(`/documents/pages/${pageId}/attachments`),
+  downloadAttachment: (attachmentId: number) => api.get(`/documents/attachments/${attachmentId}/download`, { responseType: 'blob' }),
+  deleteAttachment: (attachmentId: number) => api.delete(`/documents/attachments/${attachmentId}`),
+  // Permissions
+  grantPermission: (pageId: number, data: { user_id?: number; permission_level: string }) => 
+    api.post(`/documents/pages/${pageId}/permissions`, { ...data, page_id: pageId }),
+  getPermissions: (pageId: number) => api.get(`/documents/pages/${pageId}/permissions`),
+  revokePermission: (permissionId: number) => api.delete(`/documents/permissions/${permissionId}`),
 };
 
 // --- Work Items ---

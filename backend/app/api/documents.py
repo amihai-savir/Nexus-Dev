@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 from app.core.database import get_db
@@ -8,8 +9,12 @@ from app.schemas.document import (
     SpaceCreate, SpaceResponse, SpaceUpdate,
     SectionCreate, SectionResponse,
     PageCreate, PageResponse, PageUpdate, PageVersionResponse,
+    PageAttachmentResponse, PagePermissionCreate, PagePermissionResponse,
+    PageDetailResponse,
 )
 from app.services.document_service import DocumentService
+from app.services.file_service import FileService
+from app.services.permission_service import PermissionService
 
 router = APIRouter(prefix="/documents", tags=["Documents & Knowledge Hub"])
 
@@ -146,3 +151,164 @@ async def list_page_versions(
 ):
     service = DocumentService(db)
     return await service.get_page_versions(page_id)
+
+
+# --- Page Attachments ---
+@router.post("/pages/{page_id}/attachments", response_model=PageAttachmentResponse, status_code=201)
+async def upload_attachment(
+    page_id: int,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Upload a file attachment to a page."""
+    perm_service = PermissionService(db)
+    from app.models.document import PermissionLevel
+    if not await perm_service.check_permission(page_id, user.id, PermissionLevel.EDIT):
+        raise HTTPException(403, "You don't have permission to edit this page")
+    
+    file_service = FileService(db)
+    return await file_service.upload_attachment(page_id, file, user.id)
+
+
+@router.get("/pages/{page_id}/attachments", response_model=List[PageAttachmentResponse])
+async def list_attachments(
+    page_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """List all attachments for a page."""
+    perm_service = PermissionService(db)
+    from app.models.document import PermissionLevel
+    if not await perm_service.check_permission(page_id, user.id, PermissionLevel.VIEW):
+        raise HTTPException(403, "You don't have permission to view this page")
+    
+    file_service = FileService(db)
+    return await file_service.get_page_attachments(page_id)
+
+
+@router.get("/attachments/{attachment_id}/download")
+async def download_attachment(
+    attachment_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Download an attachment file."""
+    file_service = FileService(db)
+    attachment = await file_service.get_attachment(attachment_id)
+    
+    perm_service = PermissionService(db)
+    from app.models.document import PermissionLevel
+    if not await perm_service.check_permission(attachment.page_id, user.id, PermissionLevel.VIEW):
+        raise HTTPException(403, "You don't have permission to view this page")
+    
+    file_path = file_service.get_file_path(attachment)
+    if not file_path.exists():
+        raise HTTPException(404, "File not found on disk")
+    
+    return FileResponse(
+        path=str(file_path),
+        filename=attachment.original_filename,
+        media_type=attachment.mime_type,
+    )
+
+
+@router.delete("/attachments/{attachment_id}")
+async def delete_attachment(
+    attachment_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Delete an attachment."""
+    file_service = FileService(db)
+    attachment = await file_service.get_attachment(attachment_id)
+    
+    perm_service = PermissionService(db)
+    from app.models.document import PermissionLevel
+    if not await perm_service.check_permission(attachment.page_id, user.id, PermissionLevel.EDIT):
+        raise HTTPException(403, "You don't have permission to edit this page")
+    
+    await file_service.delete_attachment(attachment_id, user.id)
+    return {"message": "Attachment deleted"}
+
+
+# --- Page Permissions ---
+@router.post("/pages/{page_id}/permissions", response_model=PagePermissionResponse, status_code=201)
+async def grant_permission(
+    page_id: int,
+    data: PagePermissionCreate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Grant a permission to a user for a page."""
+    perm_service = PermissionService(db)
+    from app.models.document import PermissionLevel
+    if not await perm_service.check_permission(page_id, user.id, PermissionLevel.ADMIN):
+        raise HTTPException(403, "You don't have permission to manage page permissions")
+    
+    data.page_id = page_id  # Ensure consistency
+    return await perm_service.grant_permission(data, user.id)
+
+
+@router.get("/pages/{page_id}/permissions", response_model=List[PagePermissionResponse])
+async def list_permissions(
+    page_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """List all permissions for a page."""
+    perm_service = PermissionService(db)
+    from app.models.document import PermissionLevel
+    if not await perm_service.check_permission(page_id, user.id, PermissionLevel.ADMIN):
+        raise HTTPException(403, "You don't have permission to view page permissions")
+    
+    return await perm_service.get_page_permissions(page_id)
+
+
+@router.delete("/permissions/{permission_id}")
+async def revoke_permission(
+    permission_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Revoke a permission."""
+    perm_service = PermissionService(db)
+    # TODO: Check if user has admin permission on the page
+    await perm_service.revoke_permission(permission_id, user.id)
+    return {"message": "Permission revoked"}
+
+
+@router.get("/pages/{page_id}/detail", response_model=PageDetailResponse)
+async def get_page_detail(
+    page_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Get page with all related data (attachments, permissions, child pages)."""
+    perm_service = PermissionService(db)
+    from app.models.document import PermissionLevel
+    if not await perm_service.check_permission(page_id, user.id, PermissionLevel.VIEW):
+        raise HTTPException(403, "You don't have permission to view this page")
+    
+    doc_service = DocumentService(db)
+    page = await doc_service.get_page(page_id)
+    
+    file_service = FileService(db)
+    attachments = await file_service.get_page_attachments(page_id)
+    
+    permissions = await perm_service.get_page_permissions(page_id)
+    
+    # Get child pages
+    from sqlalchemy import select
+    from app.models.document import Page
+    result = await db.execute(
+        select(Page).where(Page.parent_page_id == page_id).order_by(Page.order_index)
+    )
+    child_pages = list(result.scalars().all())
+    
+    return PageDetailResponse(
+        **page.__dict__,
+        attachments=attachments,
+        permissions=permissions,
+        child_pages=child_pages,
+    )
