@@ -1,4 +1,5 @@
 import { useEditor, EditorContent } from '@tiptap/react';
+import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
@@ -13,69 +14,314 @@ import { Highlight } from '@tiptap/extension-highlight';
 import { Underline } from '@tiptap/extension-underline';
 import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
+import { Placeholder } from '@tiptap/extension-placeholder';
+import { Dropcursor } from '@tiptap/extension-dropcursor';
+import { Typography } from '@tiptap/extension-typography';
+import { FontFamily } from '@tiptap/extension-font-family';
+import { Node, mergeAttributes } from '@tiptap/core';
 import {
   Bold, Italic, Underline as UnderlineIcon, Strikethrough, Code,
   Heading1, Heading2, Heading3, List, ListOrdered, Quote, Minus,
   Undo, Redo, AlignLeft, AlignCenter, AlignRight, AlignJustify,
   Table as TableIcon, Image as ImageIcon, Link as LinkIcon, Highlighter,
-  Subscript as SubIcon, Superscript as SupIcon, Palette, Type,
+  Palette, Type, Paperclip, FileText, Download, X, Upload,
+  ChevronDown, Plus,
 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
+// ── Custom FileAttachment Node ──────────────────────────────────
+// Renders as an inline downloadable card in the editor body
+const FileAttachment = Node.create({
+  name: 'fileAttachment',
+  group: 'block',
+  atom: true,
+
+  addAttributes() {
+    return {
+      fileName: { default: '' },
+      fileSize: { default: '' },
+      fileUrl: { default: '' },
+      fileType: { default: '' },
+      isImage: { default: false },
+      previewUrl: { default: '' },
+      width: { default: 300 },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-file-attachment]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-file-attachment': '' })];
+  },
+
+  addNodeView() {
+    return ({ node, getPos, editor }) => {
+      const dom = document.createElement('div');
+      dom.classList.add('file-attachment-wrapper');
+      dom.setAttribute('draggable', 'false');
+      dom.contentEditable = 'false';
+      dom.style.width = node.attrs.width + 'px';
+
+      const isImg = node.attrs.isImage;
+      const preview = node.attrs.previewUrl || node.attrs.fileUrl;
+
+      if (isImg && preview) {
+        // Image preview card
+        dom.innerHTML = `
+          <div class="file-card file-card-image">
+            <img src="${preview}" alt="${node.attrs.fileName}" class="file-card-preview" />
+            <div class="file-card-caption">
+              <span class="file-card-name">${node.attrs.fileName}</span>
+              <span class="file-card-size">${node.attrs.fileSize}</span>
+            </div>
+            <div class="file-card-resize">
+              <div class="resize-handle resize-handle-right" data-resize="right"></div>
+            </div>
+          </div>
+        `;
+      } else {
+        // Generic file card
+        const icon = getFileIcon(node.attrs.fileType);
+        dom.innerHTML = `
+          <div class="file-card file-card-file">
+            <div class="file-card-icon">${icon}</div>
+            <div class="file-card-info">
+              <span class="file-card-name">${node.attrs.fileName}</span>
+              <span class="file-card-size">${node.attrs.fileSize}</span>
+            </div>
+            <a href="${node.attrs.fileUrl}" download="${node.attrs.fileName}" class="file-card-download" title="Download">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </a>
+          </div>
+        `;
+      }
+
+      // Resize handling for images
+      if (isImg) {
+        let startX = 0;
+        let startWidth = 0;
+        const onMouseDown = (e: MouseEvent) => {
+          e.preventDefault();
+          startX = e.clientX;
+          startWidth = dom.offsetWidth;
+          const onMouseMove = (e: MouseEvent) => {
+            const newWidth = Math.max(100, Math.min(800, startWidth + (e.clientX - startX)));
+            dom.style.width = newWidth + 'px';
+          };
+          const onMouseUp = (e: MouseEvent) => {
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+            const pos = typeof getPos === 'function' ? getPos() : null;
+            if (pos !== null && pos !== undefined && editor) {
+              const newWidth = Math.max(100, Math.min(800, startWidth + (e.clientX - startX)));
+              editor.view.dispatch(
+                editor.view.state.tr.setNodeMarkup(pos, undefined, {
+                  ...node.attrs,
+                  width: newWidth,
+                })
+              );
+            }
+          };
+          document.addEventListener('mousemove', onMouseMove);
+          document.addEventListener('mouseup', onMouseUp);
+        };
+        const handle = dom.querySelector('.resize-handle-right');
+        handle?.addEventListener('mousedown', onMouseDown as EventListener);
+      }
+
+      return { dom };
+    };
+  },
+});
+
+function getFileIcon(fileType: string): string {
+  if (fileType.includes('pdf')) return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+  if (fileType.includes('word') || fileType.includes('doc')) return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+  if (fileType.includes('sheet') || fileType.includes('xls')) return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+  if (fileType.includes('zip') || fileType.includes('rar')) return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>';
+  return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
+
+// ── Props ───────────────────────────────────────────────────────
 interface RichTextEditorProps {
   content: string;
   onChange: (html: string) => void;
   editable?: boolean;
+  onFileUpload?: (file: File) => Promise<{ url: string; id: number } | null>;
+  placeholder?: string;
 }
 
-export default function RichTextEditor({ content, onChange, editable = true }: RichTextEditorProps) {
+export default function RichTextEditor({
+  content,
+  onChange,
+  editable = true,
+  onFileUpload,
+  placeholder = 'Start writing... Use "/" for commands',
+}: RichTextEditorProps) {
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
-  const [showImageInput, setShowImageInput] = useState(false);
-  const [imageUrl, setImageUrl] = useState('');
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const [showFontMenu, setShowFontMenu] = useState(false);
+  const [showBlockMenu, setShowBlockMenu] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const editorWrapperRef = useRef<HTMLDivElement>(null);
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
-        heading: {
-          levels: [1, 2, 3, 4, 5, 6],
-        },
+        heading: { levels: [1, 2, 3] },
+        dropcursor: false,
       }),
-      Table.configure({
-        resizable: true,
-      }),
+      Table.configure({ resizable: true }),
       TableRow,
       TableCell,
       TableHeader,
-      Image.configure({
-        inline: true,
-        allowBase64: true,
-      }),
+      Image.configure({ inline: false, allowBase64: true }),
       Link.configure({
         openOnClick: false,
-        HTMLAttributes: {
-          class: 'text-blue-600 underline hover:text-blue-800',
-        },
+        HTMLAttributes: { class: 'editor-link' },
       }),
-      TextAlign.configure({
-        types: ['heading', 'paragraph'],
-      }),
+      TextAlign.configure({ types: ['heading', 'paragraph'] }),
       Color,
       TextStyle,
-      Highlight.configure({
-        multicolor: true,
-      }),
+      FontFamily.configure({ types: ['textStyle'] }),
+      Highlight.configure({ multicolor: true }),
       Underline,
       Subscript,
       Superscript,
+      Typography,
+      Dropcursor.configure({ color: '#6366f1', width: 2 }),
+      Placeholder.configure({ placeholder }),
+      FileAttachment,
     ],
     content,
     editable,
-    onUpdate: ({ editor }) => {
-      onChange(editor.getHTML());
+    onUpdate: ({ editor: ed }) => {
+      onChange(ed.getHTML());
+    },
+    editorProps: {
+      attributes: {
+        class: 'nexus-editor-content',
+      },
+      handleDrop: (view, event) => {
+        if (!event.dataTransfer?.files?.length) return false;
+        event.preventDefault();
+        const files = Array.from(event.dataTransfer.files);
+        files.forEach((file) => handleFileDrop(file));
+        return true;
+      },
+      handlePaste: (view, event) => {
+        if (!event.clipboardData?.files?.length) return false;
+        const files = Array.from(event.clipboardData.files);
+        files.forEach((file) => handleFileDrop(file));
+        return true;
+      },
     },
   });
+
+  // Sync editable prop
+  useEffect(() => {
+    if (editor && editor.isEditable !== editable) {
+      editor.setEditable(editable);
+    }
+  }, [editor, editable]);
+
+  // Sync content when switching pages
+  useEffect(() => {
+    if (editor && content !== editor.getHTML()) {
+      editor.commands.setContent(content);
+    }
+  }, [content]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleFileDrop = useCallback(async (file: File) => {
+    if (!editor) return;
+    const isImage = file.type.startsWith('image/');
+
+    if (isImage) {
+      // For images, create a base64 preview or upload
+      if (onFileUpload) {
+        const result = await onFileUpload(file);
+        if (result) {
+          editor.chain().focus().insertContent({
+            type: 'fileAttachment',
+            attrs: {
+              fileName: file.name,
+              fileSize: formatBytes(file.size),
+              fileUrl: result.url,
+              fileType: file.type,
+              isImage: true,
+              previewUrl: result.url,
+              width: 400,
+            },
+          }).run();
+        }
+      } else {
+        // Base64 fallback for local preview
+        const reader = new FileReader();
+        reader.onload = () => {
+          editor.chain().focus().insertContent({
+            type: 'fileAttachment',
+            attrs: {
+              fileName: file.name,
+              fileSize: formatBytes(file.size),
+              fileUrl: reader.result as string,
+              fileType: file.type,
+              isImage: true,
+              previewUrl: reader.result as string,
+              width: 400,
+            },
+          }).run();
+        };
+        reader.readAsDataURL(file);
+      }
+    } else {
+      // Non-image files
+      if (onFileUpload) {
+        const result = await onFileUpload(file);
+        if (result) {
+          editor.chain().focus().insertContent({
+            type: 'fileAttachment',
+            attrs: {
+              fileName: file.name,
+              fileSize: formatBytes(file.size),
+              fileUrl: result.url,
+              fileType: file.type,
+              isImage: false,
+            },
+          }).run();
+        }
+      } else {
+        editor.chain().focus().insertContent({
+          type: 'fileAttachment',
+          attrs: {
+            fileName: file.name,
+            fileSize: formatBytes(file.size),
+            fileUrl: '#',
+            fileType: file.type,
+            isImage: false,
+          },
+        }).run();
+      }
+    }
+  }, [editor, onFileUpload]);
+
+  const handleFileInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    Array.from(files).forEach((file) => handleFileDrop(file));
+    e.target.value = '';
+  }, [handleFileDrop]);
 
   const addLink = useCallback(() => {
     if (!editor || !linkUrl) return;
@@ -84,380 +330,394 @@ export default function RichTextEditor({ content, onChange, editable = true }: R
     setLinkUrl('');
   }, [editor, linkUrl]);
 
-  const addImage = useCallback(() => {
-    if (!editor || !imageUrl) return;
-    editor.chain().focus().setImage({ src: imageUrl }).run();
-    setShowImageInput(false);
-    setImageUrl('');
-  }, [editor, imageUrl]);
-
   const setColor = useCallback((color: string) => {
     if (!editor) return;
     editor.chain().focus().setColor(color).run();
     setShowColorPicker(false);
   }, [editor]);
 
+  const insertBlock = useCallback((type: string) => {
+    if (!editor) return;
+    setShowBlockMenu(false);
+    switch (type) {
+      case 'h1': editor.chain().focus().toggleHeading({ level: 1 }).run(); break;
+      case 'h2': editor.chain().focus().toggleHeading({ level: 2 }).run(); break;
+      case 'h3': editor.chain().focus().toggleHeading({ level: 3 }).run(); break;
+      case 'bullet': editor.chain().focus().toggleBulletList().run(); break;
+      case 'ordered': editor.chain().focus().toggleOrderedList().run(); break;
+      case 'quote': editor.chain().focus().toggleBlockquote().run(); break;
+      case 'code': editor.chain().focus().toggleCodeBlock().run(); break;
+      case 'hr': editor.chain().focus().setHorizontalRule().run(); break;
+      case 'table': editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break;
+      case 'file': fileInputRef.current?.click(); break;
+    }
+  }, [editor]);
+
   if (!editor) {
-    return <div className="p-4 text-gray-500">Loading editor...</div>;
+    return <div className="nexus-editor-loading">Loading editor...</div>;
   }
 
-  if (!editable) {
-    return (
-      <div className="prose prose-sm max-w-none">
-        <EditorContent editor={editor} />
-      </div>
-    );
-  }
+  const currentFont = editor.getAttributes('textStyle').fontFamily || 'Default';
+  const fonts = [
+    { label: 'Default', value: '' },
+    { label: 'Serif', value: 'Georgia, serif' },
+    { label: 'Mono', value: 'JetBrains Mono, monospace' },
+    { label: 'Inter', value: 'Inter, sans-serif' },
+    { label: 'System', value: '-apple-system, sans-serif' },
+  ];
+
+  const colors = [
+    { label: 'Default', value: '' },
+    { label: 'Gray', value: '#6b7280' },
+    { label: 'Red', value: '#ef4444' },
+    { label: 'Orange', value: '#f97316' },
+    { label: 'Green', value: '#22c55e' },
+    { label: 'Blue', value: '#3b82f6' },
+    { label: 'Purple', value: '#a855f7' },
+    { label: 'Pink', value: '#ec4899' },
+  ];
 
   return (
-    <div className="border border-gray-300 rounded-lg overflow-hidden bg-white">
-      {/* Toolbar */}
-      <div className="border-b border-gray-200 bg-gray-50 p-2 flex flex-wrap gap-1">
-        {/* Text Formatting */}
-        <div className="flex gap-0.5 border-r border-gray-300 pr-2">
-          <ToolbarButton
+    <div
+      ref={editorWrapperRef}
+      className={`nexus-editor ${isDragging ? 'nexus-editor-dragging' : ''}`}
+      onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={() => setIsDragging(false)}
+    >
+      {/* Floating Toolbar (shows on text selection — like Medium) */}
+      {editor && editable && (
+        <BubbleMenu
+          editor={editor}
+          className="nexus-bubble-menu"
+        >
+          <BubbleBtn
             onClick={() => editor.chain().focus().toggleBold().run()}
             active={editor.isActive('bold')}
-            title="Bold (Ctrl+B)"
+            title="Bold"
           >
             <Bold className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
+          </BubbleBtn>
+          <BubbleBtn
             onClick={() => editor.chain().focus().toggleItalic().run()}
             active={editor.isActive('italic')}
-            title="Italic (Ctrl+I)"
+            title="Italic"
           >
             <Italic className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
+          </BubbleBtn>
+          <BubbleBtn
             onClick={() => editor.chain().focus().toggleUnderline().run()}
             active={editor.isActive('underline')}
-            title="Underline (Ctrl+U)"
+            title="Underline"
           >
             <UnderlineIcon className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
+          </BubbleBtn>
+          <BubbleBtn
             onClick={() => editor.chain().focus().toggleStrike().run()}
             active={editor.isActive('strike')}
-            title="Strikethrough"
+            title="Strike"
           >
             <Strikethrough className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
+          </BubbleBtn>
+          <div className="nexus-bubble-divider" />
+          <BubbleBtn
             onClick={() => editor.chain().focus().toggleCode().run()}
             active={editor.isActive('code')}
-            title="Inline Code"
+            title="Code"
           >
             <Code className="w-4 h-4" />
-          </ToolbarButton>
-        </div>
-
-        {/* Headings */}
-        <div className="flex gap-0.5 border-r border-gray-300 pr-2">
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-            active={editor.isActive('heading', { level: 1 })}
-            title="Heading 1"
-          >
-            <Heading1 className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-            active={editor.isActive('heading', { level: 2 })}
-            title="Heading 2"
-          >
-            <Heading2 className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-            active={editor.isActive('heading', { level: 3 })}
-            title="Heading 3"
-          >
-            <Heading3 className="w-4 h-4" />
-          </ToolbarButton>
-        </div>
-
-        {/* Lists */}
-        <div className="flex gap-0.5 border-r border-gray-300 pr-2">
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleBulletList().run()}
-            active={editor.isActive('bulletList')}
-            title="Bullet List"
-          >
-            <List className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            active={editor.isActive('orderedList')}
-            title="Numbered List"
-          >
-            <ListOrdered className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            active={editor.isActive('blockquote')}
-            title="Quote"
-          >
-            <Quote className="w-4 h-4" />
-          </ToolbarButton>
-        </div>
-
-        {/* Alignment */}
-        <div className="flex gap-0.5 border-r border-gray-300 pr-2">
-          <ToolbarButton
-            onClick={() => editor.chain().focus().setTextAlign('left').run()}
-            active={editor.isActive({ textAlign: 'left' })}
-            title="Align Left"
-          >
-            <AlignLeft className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().setTextAlign('center').run()}
-            active={editor.isActive({ textAlign: 'center' })}
-            title="Align Center"
-          >
-            <AlignCenter className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().setTextAlign('right').run()}
-            active={editor.isActive({ textAlign: 'right' })}
-            title="Align Right"
-          >
-            <AlignRight className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().setTextAlign('justify').run()}
-            active={editor.isActive({ textAlign: 'justify' })}
-            title="Justify"
-          >
-            <AlignJustify className="w-4 h-4" />
-          </ToolbarButton>
-        </div>
-
-        {/* Special Formatting */}
-        <div className="flex gap-0.5 border-r border-gray-300 pr-2">
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleSubscript().run()}
-            active={editor.isActive('subscript')}
-            title="Subscript"
-          >
-            <SubIcon className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleSuperscript().run()}
-            active={editor.isActive('superscript')}
-            title="Superscript"
-          >
-            <SupIcon className="w-4 h-4" />
-          </ToolbarButton>
-          <div className="relative">
-            <ToolbarButton
-              onClick={() => setShowColorPicker(!showColorPicker)}
-              active={showColorPicker}
-              title="Text Color"
-            >
-              <Palette className="w-4 h-4" />
-            </ToolbarButton>
-            {showColorPicker && (
-              <div className="absolute top-full left-0 mt-1 bg-white border border-gray-300 rounded shadow-lg p-2 z-10 flex gap-1 flex-wrap w-48">
-                {['#000000', '#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899', '#6B7280'].map(color => (
-                  <button
-                    key={color}
-                    onClick={() => setColor(color)}
-                    className="w-6 h-6 rounded border border-gray-300 hover:scale-110 transition-transform"
-                    style={{ backgroundColor: color }}
-                    title={color}
-                  />
-                ))}
-                <button
-                  onClick={() => editor.chain().focus().unsetColor().run()}
-                  className="w-6 h-6 rounded border border-gray-300 bg-white hover:bg-gray-100 flex items-center justify-center text-xs"
-                  title="Reset"
-                >
-                  ×
-                </button>
-              </div>
-            )}
-          </div>
-          <ToolbarButton
+          </BubbleBtn>
+          <BubbleBtn
             onClick={() => editor.chain().focus().toggleHighlight().run()}
             active={editor.isActive('highlight')}
             title="Highlight"
           >
             <Highlighter className="w-4 h-4" />
-          </ToolbarButton>
-        </div>
-
-        {/* Insert */}
-        <div className="flex gap-0.5 border-r border-gray-300 pr-2">
-          <ToolbarButton
-            onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
-            title="Insert Table"
+          </BubbleBtn>
+          <div className="nexus-bubble-divider" />
+          <BubbleBtn
+            onClick={() => {
+              setShowLinkInput(!showLinkInput);
+            }}
+            active={editor.isActive('link')}
+            title="Link"
           >
-            <TableIcon className="w-4 h-4" />
-          </ToolbarButton>
+            <LinkIcon className="w-4 h-4" />
+          </BubbleBtn>
+        </BubbleMenu>
+      )}
+
+      {/* Top Toolbar — clean, grouped */}
+      {editable && (
+        <div className="nexus-toolbar">
+          {/* Block type selector */}
           <div className="relative">
-            <ToolbarButton
-              onClick={() => setShowImageInput(!showImageInput)}
-              active={showImageInput}
-              title="Insert Image"
+            <button
+              onClick={() => setShowBlockMenu(!showBlockMenu)}
+              className="nexus-toolbar-select"
             >
-              <ImageIcon className="w-4 h-4" />
-            </ToolbarButton>
-            {showImageInput && (
-              <div className="absolute top-full left-0 mt-1 bg-white border border-gray-300 rounded shadow-lg p-3 z-10 w-64">
-                <input
-                  type="text"
-                  placeholder="Image URL"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && addImage()}
-                  className="input w-full mb-2"
-                  autoFocus
-                />
-                <div className="flex gap-2">
-                  <button onClick={addImage} className="btn-primary text-sm flex-1">Insert</button>
-                  <button onClick={() => setShowImageInput(false)} className="btn-secondary text-sm">Cancel</button>
+              <Plus className="w-4 h-4" />
+              <span className="text-sm">Insert</span>
+              <ChevronDown className="w-3 h-3" />
+            </button>
+            {showBlockMenu && (
+              <div className="nexus-dropdown">
+                <DropItem icon="H1" label="Title" desc="Big section heading" onClick={() => insertBlock('h1')} />
+                <DropItem icon="H2" label="Subtitle" desc="Medium heading" onClick={() => insertBlock('h2')} />
+                <DropItem icon="H3" label="Small Heading" desc="Compact heading" onClick={() => insertBlock('h3')} />
+                <div className="nexus-dropdown-divider" />
+                <DropItem icon="UL" label="Bullet List" desc="Unordered list" onClick={() => insertBlock('bullet')} />
+                <DropItem icon="OL" label="Numbered List" desc="Ordered list" onClick={() => insertBlock('ordered')} />
+                <DropItem icon="BQ" label="Quote" desc="Highlight a quote" onClick={() => insertBlock('quote')} />
+                <DropItem icon="CB" label="Code Block" desc="Display code" onClick={() => insertBlock('code')} />
+                <div className="nexus-dropdown-divider" />
+                <DropItem icon="TB" label="Table" desc="Insert a 3x3 table" onClick={() => insertBlock('table')} />
+                <DropItem icon="HR" label="Divider" desc="Horizontal line" onClick={() => insertBlock('hr')} />
+                <DropItem icon="FI" label="File / Image" desc="Drop a file into the page" onClick={() => insertBlock('file')} />
+              </div>
+            )}
+          </div>
+
+          <div className="nexus-toolbar-divider" />
+
+          {/* Font family */}
+          <div className="relative">
+            <button onClick={() => setShowFontMenu(!showFontMenu)} className="nexus-toolbar-select">
+              <Type className="w-4 h-4" />
+              <span className="text-sm truncate max-w-[80px]">{currentFont === '' ? 'Default' : currentFont.split(',')[0]}</span>
+              <ChevronDown className="w-3 h-3" />
+            </button>
+            {showFontMenu && (
+              <div className="nexus-dropdown w-44">
+                {fonts.map(f => (
+                  <button
+                    key={f.label}
+                    onClick={() => {
+                      if (f.value) {
+                        editor.chain().focus().setFontFamily(f.value).run();
+                      } else {
+                        editor.chain().focus().unsetFontFamily().run();
+                      }
+                      setShowFontMenu(false);
+                    }}
+                    className="nexus-dropdown-item"
+                    style={{ fontFamily: f.value || 'inherit' }}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="nexus-toolbar-divider" />
+
+          {/* Text formatting */}
+          <TBtn onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')} title="Bold">
+            <Bold className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().toggleItalic().run()} active={editor.isActive('italic')} title="Italic">
+            <Italic className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().toggleUnderline().run()} active={editor.isActive('underline')} title="Underline">
+            <UnderlineIcon className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().toggleStrike().run()} active={editor.isActive('strike')} title="Strikethrough">
+            <Strikethrough className="w-4 h-4" />
+          </TBtn>
+
+          <div className="nexus-toolbar-divider" />
+
+          {/* Headings */}
+          <TBtn onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} active={editor.isActive('heading', { level: 1 })} title="Title">
+            <Heading1 className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} active={editor.isActive('heading', { level: 2 })} title="Subtitle">
+            <Heading2 className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} active={editor.isActive('heading', { level: 3 })} title="Heading 3">
+            <Heading3 className="w-4 h-4" />
+          </TBtn>
+
+          <div className="nexus-toolbar-divider" />
+
+          {/* Lists + Quote */}
+          <TBtn onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')} title="Bullet List">
+            <List className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')} title="Numbered List">
+            <ListOrdered className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().toggleBlockquote().run()} active={editor.isActive('blockquote')} title="Quote">
+            <Quote className="w-4 h-4" />
+          </TBtn>
+
+          <div className="nexus-toolbar-divider" />
+
+          {/* Alignment */}
+          <TBtn onClick={() => editor.chain().focus().setTextAlign('left').run()} active={editor.isActive({ textAlign: 'left' })} title="Left">
+            <AlignLeft className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().setTextAlign('center').run()} active={editor.isActive({ textAlign: 'center' })} title="Center">
+            <AlignCenter className="w-4 h-4" />
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().setTextAlign('right').run()} active={editor.isActive({ textAlign: 'right' })} title="Right">
+            <AlignRight className="w-4 h-4" />
+          </TBtn>
+
+          <div className="nexus-toolbar-divider" />
+
+          {/* Color */}
+          <div className="relative">
+            <TBtn onClick={() => setShowColorPicker(!showColorPicker)} active={showColorPicker} title="Text Color">
+              <Palette className="w-4 h-4" />
+            </TBtn>
+            {showColorPicker && (
+              <div className="nexus-dropdown p-2 w-40">
+                <div className="grid grid-cols-4 gap-1.5">
+                  {colors.map(c => (
+                    <button
+                      key={c.label}
+                      onClick={() => c.value ? setColor(c.value) : (() => { editor.chain().focus().unsetColor().run(); setShowColorPicker(false); })()}
+                      className="w-7 h-7 rounded-md border border-gray-200 hover:scale-110 transition-transform flex items-center justify-center"
+                      style={{ backgroundColor: c.value || '#ffffff' }}
+                      title={c.label}
+                    >
+                      {!c.value && <span className="text-xs text-gray-400">A</span>}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
           </div>
-          <div className="relative">
-            <ToolbarButton
-              onClick={() => setShowLinkInput(!showLinkInput)}
-              active={editor.isActive('link') || showLinkInput}
-              title="Insert Link"
-            >
-              <LinkIcon className="w-4 h-4" />
-            </ToolbarButton>
-            {showLinkInput && (
-              <div className="absolute top-full left-0 mt-1 bg-white border border-gray-300 rounded shadow-lg p-3 z-10 w-64">
-                <input
-                  type="text"
-                  placeholder="https://example.com"
-                  value={linkUrl}
-                  onChange={(e) => setLinkUrl(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && addLink()}
-                  className="input w-full mb-2"
-                  autoFocus
-                />
-                <div className="flex gap-2">
-                  <button onClick={addLink} className="btn-primary text-sm flex-1">Insert</button>
-                  <button onClick={() => setShowLinkInput(false)} className="btn-secondary text-sm">Cancel</button>
-                </div>
-              </div>
-            )}
-          </div>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().setHorizontalRule().run()}
-            title="Horizontal Rule"
-          >
-            <Minus className="w-4 h-4" />
-          </ToolbarButton>
-        </div>
+          <TBtn onClick={() => editor.chain().focus().toggleHighlight().run()} active={editor.isActive('highlight')} title="Highlight">
+            <Highlighter className="w-4 h-4" />
+          </TBtn>
 
-        {/* Undo/Redo */}
-        <div className="flex gap-0.5">
-          <ToolbarButton
-            onClick={() => editor.chain().focus().undo().run()}
-            disabled={!editor.can().undo()}
-            title="Undo (Ctrl+Z)"
-          >
+          <div className="nexus-toolbar-divider" />
+
+          {/* File attachment */}
+          <TBtn onClick={() => fileInputRef.current?.click()} title="Attach File / Image">
+            <Paperclip className="w-4 h-4" />
+          </TBtn>
+
+          <div className="flex-1" />
+
+          {/* Undo/Redo */}
+          <TBtn onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} title="Undo">
             <Undo className="w-4 h-4" />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().redo().run()}
-            disabled={!editor.can().redo()}
-            title="Redo (Ctrl+Y)"
-          >
+          </TBtn>
+          <TBtn onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} title="Redo">
             <Redo className="w-4 h-4" />
-          </ToolbarButton>
+          </TBtn>
         </div>
-      </div>
+      )}
 
-      {/* Editor Content */}
-      <div className="p-4 min-h-[400px] prose prose-sm max-w-none">
-        <EditorContent editor={editor} />
-      </div>
+      {/* Drag-and-drop overlay */}
+      {isDragging && editable && (
+        <div className="nexus-drop-overlay">
+          <Upload className="w-10 h-10 text-nexus-500 mb-2" />
+          <p className="text-nexus-600 font-medium">Drop files here</p>
+          <p className="text-sm text-gray-500">Images will show a preview. Files become downloadable cards.</p>
+        </div>
+      )}
 
-      {/* Table Controls (shown when cursor is in a table) */}
-      {editor.isActive('table') && (
-        <div className="border-t border-gray-200 bg-gray-50 p-2 flex gap-1 text-xs">
-          <button
-            onClick={() => editor.chain().focus().addColumnBefore().run()}
-            className="px-2 py-1 bg-white border border-gray-300 rounded hover:bg-gray-100"
-          >
-            + Column Before
+      {/* Link input popup */}
+      {showLinkInput && (
+        <div className="nexus-link-popup">
+          <input
+            type="text"
+            placeholder="Paste link URL..."
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') addLink();
+              if (e.key === 'Escape') setShowLinkInput(false);
+            }}
+            className="nexus-link-input"
+            autoFocus
+          />
+          <button onClick={addLink} className="nexus-link-btn">
+            <LinkIcon className="w-4 h-4" />
           </button>
-          <button
-            onClick={() => editor.chain().focus().addColumnAfter().run()}
-            className="px-2 py-1 bg-white border border-gray-300 rounded hover:bg-gray-100"
-          >
-            + Column After
-          </button>
-          <button
-            onClick={() => editor.chain().focus().deleteColumn().run()}
-            className="px-2 py-1 bg-white border border-gray-300 rounded hover:bg-gray-100"
-          >
-            − Column
-          </button>
-          <button
-            onClick={() => editor.chain().focus().addRowBefore().run()}
-            className="px-2 py-1 bg-white border border-gray-300 rounded hover:bg-gray-100"
-          >
-            + Row Before
-          </button>
-          <button
-            onClick={() => editor.chain().focus().addRowAfter().run()}
-            className="px-2 py-1 bg-white border border-gray-300 rounded hover:bg-gray-100"
-          >
-            + Row After
-          </button>
-          <button
-            onClick={() => editor.chain().focus().deleteRow().run()}
-            className="px-2 py-1 bg-white border border-gray-300 rounded hover:bg-gray-100"
-          >
-            − Row
-          </button>
-          <button
-            onClick={() => editor.chain().focus().deleteTable().run()}
-            className="px-2 py-1 bg-red-50 border border-red-300 text-red-700 rounded hover:bg-red-100"
-          >
-            Delete Table
+          <button onClick={() => setShowLinkInput(false)} className="nexus-link-btn-cancel">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
+
+      {/* Editor Content */}
+      <div className="nexus-editor-body">
+        <EditorContent editor={editor} />
+      </div>
+
+      {/* Table Controls */}
+      {editor.isActive('table') && editable && (
+        <div className="nexus-table-controls">
+          <button onClick={() => editor.chain().focus().addColumnBefore().run()} className="nexus-table-btn">+ Col Before</button>
+          <button onClick={() => editor.chain().focus().addColumnAfter().run()} className="nexus-table-btn">+ Col After</button>
+          <button onClick={() => editor.chain().focus().deleteColumn().run()} className="nexus-table-btn">- Col</button>
+          <button onClick={() => editor.chain().focus().addRowBefore().run()} className="nexus-table-btn">+ Row Before</button>
+          <button onClick={() => editor.chain().focus().addRowAfter().run()} className="nexus-table-btn">+ Row After</button>
+          <button onClick={() => editor.chain().focus().deleteRow().run()} className="nexus-table-btn">- Row</button>
+          <button onClick={() => editor.chain().focus().deleteTable().run()} className="nexus-table-btn nexus-table-btn-danger">Delete Table</button>
+        </div>
+      )}
+
+      {/* Hidden file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        onChange={handleFileInputChange}
+        className="hidden"
+        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.txt,.csv,.json,.xml"
+      />
     </div>
   );
 }
 
-function ToolbarButton({
-  onClick,
-  active,
-  disabled,
-  title,
-  children,
-}: {
-  onClick: () => void;
-  active?: boolean;
-  disabled?: boolean;
-  title?: string;
-  children: React.ReactNode;
+// ── Small UI Components ──────────────────────────────────────────
+
+function TBtn({ onClick, active, disabled, title, children }: {
+  onClick: () => void; active?: boolean; disabled?: boolean; title?: string; children: React.ReactNode;
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={`p-1.5 rounded transition-colors ${
-        active
-          ? 'bg-nexus-600 text-white'
-          : disabled
-          ? 'text-gray-300 cursor-not-allowed'
-          : 'text-gray-700 hover:bg-gray-200'
-      }`}
+      className={`nexus-tbtn ${active ? 'nexus-tbtn-active' : ''} ${disabled ? 'nexus-tbtn-disabled' : ''}`}
     >
       {children}
+    </button>
+  );
+}
+
+function BubbleBtn({ onClick, active, title, children }: {
+  onClick: () => void; active?: boolean; title?: string; children: React.ReactNode;
+}) {
+  return (
+    <button onClick={onClick} title={title} className={`nexus-bubble-btn ${active ? 'nexus-bubble-btn-active' : ''}`}>
+      {children}
+    </button>
+  );
+}
+
+function DropItem({ icon, label, desc, onClick }: {
+  icon: string; label: string; desc: string; onClick: () => void;
+}) {
+  const iconMap: Record<string, string> = {
+    H1: 'H1', H2: 'H2', H3: 'H3', UL: '•', OL: '1.', BQ: '"', CB: '</>',
+    TB: '⊞', HR: '—', FI: '📎',
+  };
+  return (
+    <button onClick={onClick} className="nexus-dropdown-item">
+      <span className="nexus-dropdown-icon">{iconMap[icon] || icon}</span>
+      <div>
+        <div className="font-medium text-sm text-gray-900">{label}</div>
+        <div className="text-xs text-gray-500">{desc}</div>
+      </div>
     </button>
   );
 }

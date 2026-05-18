@@ -252,173 +252,75 @@ export default function EnhancedDocumentsPage() {
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 flex flex-col overflow-hidden bg-white">
         {selectedPageId && pageDetail ? (
           <>
-            {/* Page Header */}
-            <div className="bg-white border-b border-gray-200 p-4">
-              <div className="flex items-center justify-between mb-2">
-                {isEditing ? (
-                  <input
-                    type="text"
-                    value={pageTitle}
-                    onChange={(e) => setPageTitle(e.target.value)}
-                    className="text-2xl font-bold border-b-2 border-nexus-500 outline-none flex-1 mr-4"
-                    placeholder="Page title"
-                  />
-                ) : (
-                  <h1 className="text-2xl font-bold text-gray-900">{pageDetail.title}</h1>
-                )}
-                <div className="flex items-center gap-2">
-                  {isEditing ? (
-                    <>
-                      <input
-                        type="text"
-                        value={changeSummary}
-                        onChange={(e) => setChangeSummary(e.target.value)}
-                        placeholder="Change summary (optional)"
-                        className="input w-64"
-                      />
-                      <button onClick={handleSave} className="btn-primary flex items-center gap-2">
-                        <Save className="w-4 h-4" />
-                        Save
-                      </button>
-                      <button
-                        onClick={() => {
-                          setIsEditing(false);
-                          setPageTitle(pageDetail.title);
-                          setPageContent(pageDetail.content || '');
-                        }}
-                        className="btn-secondary flex items-center gap-2"
-                      >
-                        <X className="w-4 h-4" />
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        onClick={() => setIsEditing(true)}
-                        className="btn-primary flex items-center gap-2"
-                      >
-                        <Edit className="w-4 h-4" />
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => setShowAttachments(!showAttachments)}
-                        className="btn-secondary flex items-center gap-2"
-                      >
-                        <Paperclip className="w-4 h-4" />
-                        Attachments ({attachments.length})
-                      </button>
-                      <button
-                        onClick={() => setShowPermissionsModal(true)}
-                        className="btn-secondary flex items-center gap-2"
-                      >
-                        <Shield className="w-4 h-4" />
-                        Permissions
-                      </button>
-                    </>
-                  )}
+            {/* Compact Top Bar */}
+            <div className="border-b border-gray-100 px-6 py-3 flex items-center justify-between bg-white">
+              <div className="flex items-center gap-3 text-xs text-gray-400">
+                <div className="flex items-center gap-1">
+                  <User className="w-3 h-3" />
+                  <span>User #{pageDetail.author_id}</span>
+                </div>
+                <span>&middot;</span>
+                <div className="flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  <span>{formatDate(pageDetail.updated_at)}</span>
                 </div>
               </div>
-
-              {/* Page Metadata */}
-              <div className="flex items-center gap-4 text-sm text-gray-500">
-                <div className="flex items-center gap-1">
-                  <User className="w-4 h-4" />
-                  <span>Created by User #{pageDetail.author_id}</span>
-                </div>
-                {pageDetail.last_edited_by_id && (
-                  <div className="flex items-center gap-1">
-                    <Edit className="w-4 h-4" />
-                    <span>Last edited by User #{pageDetail.last_edited_by_id}</span>
-                  </div>
-                )}
-                <div className="flex items-center gap-1">
-                  <Clock className="w-4 h-4" />
-                  <span>Modified {formatDate(pageDetail.updated_at)}</span>
-                </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={changeSummary}
+                  onChange={(e) => setChangeSummary(e.target.value)}
+                  placeholder="Change note..."
+                  className="text-xs border border-gray-200 rounded-md px-2 py-1 w-48 focus:outline-none focus:border-nexus-400"
+                />
+                <button
+                  onClick={handleSave}
+                  className="btn-primary text-xs flex items-center gap-1 px-3 py-1.5"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Save
+                </button>
+                <button
+                  onClick={() => setShowPermissionsModal(true)}
+                  className="p-1.5 hover:bg-gray-100 rounded-md text-gray-500"
+                  title="Permissions"
+                >
+                  <Shield className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
-            {/* Attachments Panel */}
-            {showAttachments && (
-              <div className="bg-yellow-50 border-b border-yellow-200 p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-semibold text-gray-900">Attachments</h3>
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="btn-primary text-sm flex items-center gap-2"
-                  >
-                    <Upload className="w-4 h-4" />
-                    Upload File
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                </div>
-                <div className="space-y-2">
-                  {attachments.map((att: any) => (
-                    <div
-                      key={att.id}
-                      className="flex items-center justify-between bg-white p-3 rounded border border-gray-200"
-                    >
-                      <div className="flex items-center gap-3">
-                        <FileText className="w-5 h-5 text-blue-500" />
-                        <div>
-                          <p className="font-medium text-sm">{att.original_filename}</p>
-                          <p className="text-xs text-gray-500">
-                            {formatFileSize(att.file_size)} • {formatDate(att.created_at)}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleDownloadAttachment(att.id, att.original_filename)}
-                          className="p-2 hover:bg-gray-100 rounded"
-                          title="Download"
-                        >
-                          <Download className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            if (confirm('Delete this attachment?')) {
-                              deleteAttachmentMutation.mutate(att.id);
-                            }
-                          }}
-                          className="p-2 hover:bg-red-100 text-red-600 rounded"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {attachments.length === 0 && (
-                    <p className="text-sm text-gray-500 text-center py-4">No attachments yet</p>
-                  )}
-                </div>
-              </div>
-            )}
+            {/* Editable Title */}
+            <div className="px-10 pt-8">
+              <input
+                type="text"
+                value={pageTitle}
+                onChange={(e) => setPageTitle(e.target.value)}
+                className="w-full text-4xl font-extrabold text-gray-900 border-none outline-none placeholder-gray-300 bg-transparent"
+                style={{ fontFamily: "-apple-system, 'Segoe UI', 'Helvetica Neue', sans-serif", letterSpacing: '-0.02em' }}
+                placeholder="Untitled"
+              />
+            </div>
 
-            {/* Editor / Content */}
-            <div className="flex-1 overflow-y-auto p-6">
+            {/* Editor — always editable */}
+            <div className="flex-1 overflow-y-auto">
               <RichTextEditor
                 content={pageContent}
                 onChange={setPageContent}
-                editable={isEditing}
+                editable={true}
+                placeholder="Tell your story..."
               />
             </div>
           </>
         ) : (
-          <div className="flex-1 flex items-center justify-center text-gray-400">
+          <div className="flex-1 flex items-center justify-center">
             <div className="text-center">
-              <FileText className="w-16 h-16 mx-auto mb-4 opacity-50" />
-              <p className="text-lg">Select a page to view or edit</p>
+              <FileText className="w-16 h-16 mx-auto mb-4 text-gray-200" />
+              <p className="text-lg text-gray-400 font-medium">Select a page to start editing</p>
+              <p className="text-sm text-gray-300 mt-1">Or create a new space from the sidebar</p>
             </div>
           </div>
         )}
