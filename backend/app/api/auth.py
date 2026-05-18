@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
-from app.schemas.user import UserCreate, UserResponse, Token
+from fastapi import APIRouter, Depends, HTTPException, Request
+from app.schemas.user import UserCreate, UserResponse, Token, SSOToken
 from app.services.auth_service import AuthService
 from app.services.sso_service import SSOService
 
@@ -21,7 +21,7 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: AsyncSessi
     return await service.login(form_data.username, form_data.password)
 
 
-@router.get("/sso", response_model=Token)
+@router.get("/sso", response_model=SSOToken)
 async def sso_login(request: Request, db: AsyncSession = Depends(get_db)):
     """Automatic login using Windows/Active Directory credentials.
     
@@ -42,7 +42,6 @@ async def sso_login(request: Request, db: AsyncSession = Depends(get_db)):
     result = await sso_service.authenticate_from_windows(request)
     
     if not result:
-        from fastapi import HTTPException
         raise HTTPException(
             401,
             "Windows authentication not available. Please use regular login or configure your web server for SSO."
