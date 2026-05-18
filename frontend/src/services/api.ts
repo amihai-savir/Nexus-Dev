@@ -147,6 +147,26 @@ export const importApi = {
   },
 };
 
+// --- AI Assistant ---
+export const aiApi = {
+  generate: (prompt: string, context?: string) =>
+    api.post('/ai/generate', { prompt, context }),
+  improve: (content: string, instruction: string) =>
+    api.post('/ai/improve', { content, instruction }),
+  rewrite: (content: string, style?: string) =>
+    api.post('/ai/rewrite', { content, style: style || 'professional' }),
+  summarize: (content: string, maxLength?: number) =>
+    api.post('/ai/summarize', { content, max_length: maxLength || 200 }),
+  suggestTitle: (content: string) =>
+    api.post('/ai/suggest-title', { content }),
+  inlineEdit: (selectedHtml: string, instruction: string, fullPageHtml?: string) =>
+    api.post('/ai/inline-edit', {
+      selected_html: selectedHtml,
+      instruction,
+      full_page_html: fullPageHtml,
+    }),
+};
+
 // --- Governance ---
 export const governanceApi = {
   getRules: (projectKey?: string) => api.get('/governance/rules', { params: { project_key: projectKey } }),

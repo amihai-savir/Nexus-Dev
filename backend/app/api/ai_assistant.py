@@ -34,6 +34,12 @@ class TitleSuggestionRequest(BaseModel):
     content: str
 
 
+class InlineEditRequest(BaseModel):
+    selected_html: str
+    instruction: str
+    full_page_html: str | None = None
+
+
 @router.post("/generate")
 async def generate_content(
     data: GenerateRequest,
@@ -96,3 +102,20 @@ async def suggest_title(
     service = AIService()
     title = await service.suggest_title(data.content)
     return {"title": title}
+
+
+@router.post("/inline-edit")
+async def inline_edit(
+    data: InlineEditRequest,
+    user: User = Depends(get_current_user),
+):
+    """AI inline edit — rewrite selected text based on instruction.
+    
+    Used by the editor's right-click "Enhance with AI" and the AI sidebar.
+    Returns replacement HTML for the selected fragment.
+    """
+    service = AIService()
+    result = await service.inline_edit(
+        data.selected_html, data.instruction, data.full_page_html
+    )
+    return {"content": result}

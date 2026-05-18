@@ -25,9 +25,11 @@ import {
   Undo, Redo, AlignLeft, AlignCenter, AlignRight, AlignJustify,
   Table as TableIcon, Image as ImageIcon, Link as LinkIcon, Highlighter,
   Palette, Type, Paperclip, FileText, Download, X, Upload,
-  ChevronDown, Plus,
+  ChevronDown, Plus, Sparkles, Wand2, Eraser, PenLine,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import AIEditorSidebar from './AIEditorSidebar';
+import { aiApi } from '../services/api';
 
 // ── Custom FileAttachment Node ──────────────────────────────────
 // Renders as an inline downloadable card in the editor body
@@ -159,6 +161,8 @@ interface RichTextEditorProps {
   editable?: boolean;
   onFileUpload?: (file: File) => Promise<{ url: string; id: number } | null>;
   placeholder?: string;
+  showAISidebar?: boolean;
+  onToggleAISidebar?: (open: boolean) => void;
 }
 
 export default function RichTextEditor({
@@ -167,6 +171,8 @@ export default function RichTextEditor({
   editable = true,
   onFileUpload,
   placeholder = 'Start writing... Use "/" for commands',
+  showAISidebar: externalSidebar,
+  onToggleAISidebar,
 }: RichTextEditorProps) {
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
@@ -174,8 +180,17 @@ export default function RichTextEditor({
   const [showFontMenu, setShowFontMenu] = useState(false);
   const [showBlockMenu, setShowBlockMenu] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [aiSidebarOpen, setAiSidebarOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorWrapperRef = useRef<HTMLDivElement>(null);
+
+  const isAISidebarOpen = externalSidebar ?? aiSidebarOpen;
+  const toggleAISidebar = (open: boolean) => {
+    setAiSidebarOpen(open);
+    onToggleAISidebar?.(open);
+  };
 
   const editor = useEditor({
     extensions: [
@@ -336,6 +351,54 @@ export default function RichTextEditor({
     setShowColorPicker(false);
   }, [editor]);
 
+  // ── Right-click context menu handler ─────────────────────────
+  const handleContextMenu = useCallback((e: React.MouseEvent) => {
+    if (!editor || !editable) return;
+    const { empty } = editor.state.selection;
+    if (empty) return; // only show when text is selected
+    e.preventDefault();
+    setContextMenu({ x: e.clientX, y: e.clientY });
+  }, [editor, editable]);
+
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+
+  useEffect(() => {
+    if (contextMenu) {
+      const handler = () => setContextMenu(null);
+      document.addEventListener('click', handler);
+      return () => document.removeEventListener('click', handler);
+    }
+  }, [contextMenu]);
+
+  const aiQuickAction = useCallback(async (instruction: string) => {
+    if (!editor) return;
+    setContextMenu(null);
+    const { from, to, empty } = editor.state.selection;
+    if (empty) return;
+
+    // Grab selected HTML from DOM
+    const domSel = window.getSelection();
+    let selectedHtml = '';
+    if (domSel && domSel.rangeCount > 0) {
+      const range = domSel.getRangeAt(0);
+      const div = document.createElement('div');
+      div.appendChild(range.cloneContents());
+      selectedHtml = div.innerHTML;
+    }
+    if (!selectedHtml) selectedHtml = editor.state.doc.textBetween(from, to, '\n');
+
+    setAiLoading(true);
+    try {
+      const resp = await aiApi.inlineEdit(selectedHtml, instruction, editor.getHTML());
+      const newHtml = resp.data.content;
+      editor.chain().focus().deleteRange({ from, to }).insertContentAt(from, newHtml).run();
+    } catch (err) {
+      console.error('AI inline edit failed:', err);
+    } finally {
+      setAiLoading(false);
+    }
+  }, [editor]);
+
   const insertBlock = useCallback((type: string) => {
     if (!editor) return;
     setShowBlockMenu(false);
@@ -378,12 +441,14 @@ export default function RichTextEditor({
   ];
 
   return (
+    <div className="flex">
     <div
       ref={editorWrapperRef}
-      className={`nexus-editor ${isDragging ? 'nexus-editor-dragging' : ''}`}
+      className={`nexus-editor flex-1 ${isDragging ? 'nexus-editor-dragging' : ''}`}
       onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
       onDragLeave={() => setIsDragging(false)}
       onDrop={() => setIsDragging(false)}
+      onContextMenu={handleContextMenu}
     >
       {/* Floating Toolbar (shows on text selection — like Medium) */}
       {editor && editable && (
@@ -601,6 +666,17 @@ export default function RichTextEditor({
             <Paperclip className="w-4 h-4" />
           </TBtn>
 
+          <div className="nexus-toolbar-divider" />
+
+          {/* AI Assistant */}
+          <TBtn
+            onClick={() => toggleAISidebar(!isAISidebarOpen)}
+            active={isAISidebarOpen}
+            title="AI Writing Assistant"
+          >
+            <Sparkles className="w-4 h-4" />
+          </TBtn>
+
           <div className="flex-1" />
 
           {/* Undo/Redo */}
@@ -673,6 +749,55 @@ export default function RichTextEditor({
         className="hidden"
         accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.txt,.csv,.json,.xml"
       />
+
+      {/* AI Loading Overlay */}
+      {aiLoading && (
+        <div className="nexus-ai-loading">
+          <Sparkles className="w-5 h-5 text-indigo-500 animate-pulse" />
+          <span className="text-sm text-indigo-600">AI is rewriting...</span>
+        </div>
+      )}
+
+      {/* Right-click AI Context Menu */}
+      {contextMenu && (
+        <div
+          className="nexus-context-menu"
+          style={{ top: contextMenu.y, left: contextMenu.x }}
+        >
+          <button className="nexus-ctx-item" onClick={() => aiQuickAction('Enhance this text — make it clearer, more engaging, and professional.')}>
+            <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Enhance with AI</span>
+          </button>
+          <button className="nexus-ctx-item" onClick={() => aiQuickAction('Simplify this text — use shorter sentences and simpler words.')}>
+            <Eraser className="w-3.5 h-3.5 text-emerald-500" />
+            <span>Simplify</span>
+          </button>
+          <button className="nexus-ctx-item" onClick={() => aiQuickAction('Expand this text with more detail and examples.')}>
+            <Wand2 className="w-3.5 h-3.5 text-amber-500" />
+            <span>Expand</span>
+          </button>
+          <button className="nexus-ctx-item" onClick={() => aiQuickAction('Fix all grammar, spelling, and punctuation errors.')}>
+            <PenLine className="w-3.5 h-3.5 text-rose-500" />
+            <span>Fix Grammar</span>
+          </button>
+          <div className="nexus-ctx-divider" />
+          <button className="nexus-ctx-item" onClick={() => { setContextMenu(null); toggleAISidebar(true); }}>
+            <Sparkles className="w-3.5 h-3.5 text-purple-500" />
+            <span>Open AI Helper...</span>
+          </button>
+        </div>
+      )}
+    </div>
+
+    {/* AI Sidebar */}
+    {editor && isAISidebarOpen && (
+      <AIEditorSidebar
+        editor={editor}
+        isOpen={isAISidebarOpen}
+        onClose={() => toggleAISidebar(false)}
+        fullPageHtml={editor.getHTML()}
+      />
+    )}
     </div>
   );
 }
