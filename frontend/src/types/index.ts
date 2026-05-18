@@ -68,9 +68,12 @@ export interface PageVersion {
 }
 
 // --- Work Items ---
-export type WorkItemType = 'initiative' | 'epic' | 'feature' | 'story' | 'subtask' | 'bug';
-export type WorkItemStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'testing' | 'done' | 'blocked' | 'cancelled';
+export type WorkItemType = 'theme' | 'initiative' | 'epic' | 'feature' | 'story' | 'bug' | 'task' | 'subtask';
+export type WorkItemStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'testing' | 'done' | 'blocked' | 'cancelled' | 'active' | 'paused';
 export type WorkItemPriority = 'critical' | 'high' | 'medium' | 'low';
+export type SeverityLevel = 'critical' | 'major' | 'minor' | 'trivial';
+export type RiskLevel = 'low' | 'medium' | 'high';
+export type WILinkType = 'blocks' | 'is_blocked_by' | 'relates_to' | 'duplicates' | 'is_duplicated_by' | 'requires' | 'is_required_by' | 'tests' | 'is_tested_by';
 
 export interface WorkItem {
   id: number;
@@ -80,20 +83,110 @@ export interface WorkItem {
   item_type: WorkItemType;
   status: WorkItemStatus;
   priority: WorkItemPriority;
-  story_points?: number;
+  parent_id?: number;
+  hierarchy_path?: string;
   assignee_id?: number;
   reporter_id: number;
-  parent_id?: number;
+  team_id?: number;
+  story_points?: number;
+  time_estimate_minutes?: number;
+  time_logged_minutes?: number;
   sprint_id?: number;
   board_id?: number;
   project_key: string;
+  start_date?: string;
+  due_date?: string;
+  resolved_at?: string;
+  acceptance_criteria?: string;
+  business_value_statement?: string;
+  strategic_objective?: string;
+  problem_statement?: string;
+  success_metrics?: string[];
+  user_value_statement?: string;
+  definition_of_done?: string[];
+  severity?: SeverityLevel;
+  environment?: string;
+  browser_os?: string;
+  root_cause?: string;
+  product_area?: string;
+  risk_level?: RiskLevel;
+  labels?: string[];
+  color_label?: string;
+  target_quarter?: string;
+  release_version?: string;
+  fix_version?: string;
+  budget?: number;
+  progress_pct: number;
   connection_score: number;
   staleness_status: string;
-  labels?: string[];
+  ai_summary?: string;
   custom_fields?: Record<string, unknown>;
+  checklist?: string[];
+  children_count?: number;
   created_at: string;
   updated_at: string;
-  resolved_at?: string;
+}
+
+export interface WorkItemComment {
+  id: number;
+  work_item_id: number;
+  author_id: number;
+  body: string;
+  parent_comment_id?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkItemAttachment {
+  id: number;
+  work_item_id: number;
+  file_name: string;
+  file_url: string;
+  file_size?: number;
+  content_type?: string;
+  uploaded_by: number;
+  created_at: string;
+}
+
+export interface ActivityEntry {
+  id: number;
+  work_item_id: number;
+  user_id: number;
+  field_changed: string;
+  old_value?: string;
+  new_value?: string;
+  created_at: string;
+}
+
+export interface WorkItemLinkEntry {
+  id: number;
+  source_id: number;
+  target_id: number;
+  link_type: WILinkType;
+  created_by?: number;
+  created_at: string;
+}
+
+export interface HierarchyNode {
+  id: number;
+  key: string;
+  title: string;
+  item_type: WorkItemType;
+  status: WorkItemStatus;
+  priority: WorkItemPriority;
+  assignee_id?: number;
+  story_points?: number;
+  progress_pct: number;
+  children: HierarchyNode[];
+}
+
+export interface WorkItemDetail extends WorkItem {
+  comments: WorkItemComment[];
+  attachments_list: WorkItemAttachment[];
+  activity_list: ActivityEntry[];
+  links: WorkItemLinkEntry[];
+  watchers: number[];
+  children: WorkItem[];
 }
 
 export interface Board {

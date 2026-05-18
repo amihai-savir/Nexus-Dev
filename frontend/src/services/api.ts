@@ -83,20 +83,46 @@ export const documentsApi = {
 
 // --- Work Items ---
 export const workApi = {
+  // Items CRUD
   getItems: (params?: Record<string, string | number>) => api.get('/work/items', { params }),
   createItem: (data: Record<string, unknown>) => api.post('/work/items', data),
   getItem: (id: number) => api.get(`/work/items/${id}`),
+  getItemDetail: (id: number) => api.get(`/work/items/${id}/detail`),
   getItemByKey: (key: string) => api.get(`/work/items/key/${key}`),
   updateItem: (id: number, data: Record<string, unknown>) => api.put(`/work/items/${id}`, data),
   transitionItem: (id: number, data: { new_status: string }) => api.post(`/work/items/${id}/transition`, data),
   deleteItem: (id: number) => api.delete(`/work/items/${id}`),
+  // Hierarchy
+  getHierarchy: (projectKey: string) => api.get(`/work/hierarchy/${projectKey}`),
+  // Comments
+  getComments: (itemId: number) => api.get(`/work/items/${itemId}/comments`),
+  addComment: (itemId: number, data: { body: string; parent_comment_id?: number }) => api.post(`/work/items/${itemId}/comments`, data),
+  updateComment: (commentId: number, data: { body: string }) => api.put(`/work/comments/${commentId}`, data),
+  deleteComment: (commentId: number) => api.delete(`/work/comments/${commentId}`),
+  // Watchers
+  watchItem: (itemId: number) => api.post(`/work/items/${itemId}/watch`),
+  unwatchItem: (itemId: number) => api.delete(`/work/items/${itemId}/watch`),
+  getWatchers: (itemId: number) => api.get(`/work/items/${itemId}/watchers`),
+  // Links
+  addLink: (itemId: number, data: { target_id: number; link_type: string }) => api.post(`/work/items/${itemId}/links`, data),
+  getLinks: (itemId: number) => api.get(`/work/items/${itemId}/links`),
+  deleteLink: (linkId: number) => api.delete(`/work/links/${linkId}`),
+  // Activity
+  getActivity: (itemId: number) => api.get(`/work/items/${itemId}/activity`),
+  // Boards
   getBoards: (params?: Record<string, string>) => api.get('/work/boards', { params }),
   createBoard: (data: Record<string, unknown>) => api.post('/work/boards', data),
   getBoard: (id: number) => api.get(`/work/boards/${id}`),
+  // Sprints
   getSprints: (boardId: number) => api.get(`/work/boards/${boardId}/sprints`),
   createSprint: (data: Record<string, unknown>) => api.post('/work/sprints', data),
   startSprint: (id: number) => api.post(`/work/sprints/${id}/start`),
   completeSprint: (id: number) => api.post(`/work/sprints/${id}/complete`),
+  // Teams
+  getTeams: (params?: Record<string, string>) => api.get('/work/teams', { params }),
+  createTeam: (data: Record<string, unknown>) => api.post('/work/teams', data),
+  addTeamMember: (teamId: number, data: { user_id: number; role?: string }) => api.post(`/work/teams/${teamId}/members`, data),
+  removeTeamMember: (teamId: number, userId: number) => api.delete(`/work/teams/${teamId}/members/${userId}`),
 };
 
 // --- Links ---
