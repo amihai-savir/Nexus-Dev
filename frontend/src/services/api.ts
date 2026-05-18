@@ -43,6 +43,7 @@ export const authApi = {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     });
   },
+  ssoLogin: () => api.get('/auth/sso'),
 };
 
 // --- Documents ---

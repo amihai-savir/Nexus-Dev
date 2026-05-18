@@ -5,7 +5,7 @@ import DocumentTree from '../components/DocumentTree';
 import RichTextEditor from '../components/RichTextEditor';
 import {
   Save, X, Plus, Upload, Download, Trash2, Users, Clock, User,
-  FileText, Paperclip, Shield, ChevronDown, Eye, Edit, Lock,
+  FileText, Paperclip, Shield, ChevronDown, Eye, Edit, Lock, Folder,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '../store/authStore';
@@ -18,6 +18,7 @@ export default function EnhancedDocumentsPage() {
   const [pageTitle, setPageTitle] = useState('');
   const [pageContent, setPageContent] = useState('');
   const [changeSummary, setChangeSummary] = useState('');
+  const [showNewSpaceModal, setShowNewSpaceModal] = useState(false);
   const [showNewPageModal, setShowNewPageModal] = useState(false);
   const [showNewSectionModal, setShowNewSectionModal] = useState(false);
   const [showPermissionsModal, setShowPermissionsModal] = useState(false);
@@ -109,6 +110,17 @@ export default function EnhancedDocumentsPage() {
     onError: () => toast.error('Failed to delete page'),
   });
 
+  const createSpaceMutation = useMutation({
+    mutationFn: (data: { name: string; description?: string }) =>
+      documentsApi.createSpace(data),
+    onSuccess: () => {
+      toast.success('Space created');
+      setShowNewSpaceModal(false);
+      queryClient.invalidateQueries({ queryKey: ['spaces'] });
+    },
+    onError: () => toast.error('Failed to create space'),
+  });
+
   const createSectionMutation = useMutation({
     mutationFn: (data: { name: string; space_id: number }) =>
       documentsApi.createSection(data),
@@ -192,30 +204,50 @@ export default function EnhancedDocumentsPage() {
     <div className="flex h-screen overflow-hidden bg-gray-50">
       {/* Left Sidebar - Document Tree */}
       <div className="w-80 bg-white border-r border-gray-200 flex flex-col">
-        <div className="p-4 border-b border-gray-200">
+        <div className="p-4 border-b border-gray-200 flex items-center justify-between">
           <h2 className="text-lg font-bold text-gray-900">Documents</h2>
+          <button
+            onClick={() => setShowNewSpaceModal(true)}
+            className="p-2 hover:bg-gray-100 rounded-lg"
+            title="Create Space"
+          >
+            <Plus className="w-5 h-5 text-nexus-600" />
+          </button>
         </div>
         <div className="flex-1 overflow-y-auto p-4">
-          <DocumentTree
-            spaces={spaces}
-            sections={allSections}
-            pages={allPages}
-            selectedPageId={selectedPageId || undefined}
-            onPageSelect={setSelectedPageId}
-            onCreatePage={(sectionId, parentPageId) => {
-              setNewPageData({ sectionId, parentPageId });
-              setShowNewPageModal(true);
-            }}
-            onCreateSection={(spaceId) => {
-              setNewSectionSpaceId(spaceId);
-              setShowNewSectionModal(true);
-            }}
-            onDeletePage={(pageId) => {
-              if (confirm('Delete this page?')) {
-                deletePageMutation.mutate(pageId);
-              }
-            }}
-          />
+          {spaces.length === 0 ? (
+            <div className="text-center py-8">
+              <Folder className="w-12 h-12 text-gray-300 mx-auto mb-3" />
+              <p className="text-sm text-gray-500 mb-3">No spaces yet</p>
+              <button
+                onClick={() => setShowNewSpaceModal(true)}
+                className="btn-primary text-sm"
+              >
+                Create Your First Space
+              </button>
+            </div>
+          ) : (
+            <DocumentTree
+              spaces={spaces}
+              sections={allSections}
+              pages={allPages}
+              selectedPageId={selectedPageId || undefined}
+              onPageSelect={setSelectedPageId}
+              onCreatePage={(sectionId, parentPageId) => {
+                setNewPageData({ sectionId, parentPageId });
+                setShowNewPageModal(true);
+              }}
+              onCreateSection={(spaceId) => {
+                setNewSectionSpaceId(spaceId);
+                setShowNewSectionModal(true);
+              }}
+              onDeletePage={(pageId) => {
+                if (confirm('Delete this page?')) {
+                  deletePageMutation.mutate(pageId);
+                }
+              }}
+            />
+          )}
         </div>
       </div>
 
@@ -391,6 +423,50 @@ export default function EnhancedDocumentsPage() {
           </div>
         )}
       </div>
+
+      {/* New Space Modal */}
+      {showNewSpaceModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-96">
+            <h3 className="text-lg font-bold mb-4">Create New Space</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const formData = new FormData(e.currentTarget);
+                createSpaceMutation.mutate({
+                  name: formData.get('name') as string,
+                  description: formData.get('description') as string || undefined,
+                });
+              }}
+            >
+              <input
+                name="name"
+                type="text"
+                placeholder="Space name (e.g., Engineering, Product)"
+                className="input w-full mb-3"
+                required
+                autoFocus
+              />
+              <textarea
+                name="description"
+                placeholder="Description (optional)"
+                className="input w-full mb-4"
+                rows={3}
+              />
+              <div className="flex gap-2">
+                <button type="submit" className="btn-primary flex-1">Create</button>
+                <button
+                  type="button"
+                  onClick={() => setShowNewSpaceModal(false)}
+                  className="btn-secondary flex-1"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* New Page Modal */}
       {showNewPageModal && newPageData && (

@@ -21,10 +21,32 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   const loadFromStorage = useAuthStore((s) => s.loadFromStorage);
+  const setToken = useAuthStore((s) => s.setToken);
+  const setUser = useAuthStore((s) => s.setUser);
 
   useEffect(() => {
-    loadFromStorage();
-  }, [loadFromStorage]);
+    const token = localStorage.getItem('token');
+    const userStr = localStorage.getItem('user');
+    if (token && userStr) {
+      setToken(token);
+      setUser(JSON.parse(userStr));
+    } else {
+      // Try SSO login if no token exists
+      import('./services/api').then(({ authApi }) => {
+        authApi.ssoLogin()
+          .then((response) => {
+            const { access_token, user } = response.data;
+            setToken(access_token);
+            setUser(user);
+            localStorage.setItem('token', access_token);
+            localStorage.setItem('user', JSON.stringify(user));
+          })
+          .catch(() => {
+            // SSO not available, user will need to login manually
+          });
+      });
+    }
+  }, [setToken, setUser, loadFromStorage]);
 
   return (
     <Routes>
