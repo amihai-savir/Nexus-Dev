@@ -3,10 +3,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, ChevronRight, ChevronDown, GitBranch, LayoutList, Columns3, MessageSquare,
   Paperclip, Eye, Link2, Activity, X, Bug, Lightbulb, Target, Layers, Bookmark,
-  CheckSquare, ListTodo, AlertTriangle,
+  CheckSquare, ListTodo, AlertTriangle, Sparkles, Wand2, Split, FileCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { workApi } from '../services/api';
+import { workApi, aiApi } from '../services/api';
 import type {
   WorkItem, WorkItemType, WorkItemPriority, HierarchyNode, WorkItemDetail,
   WorkItemComment, ActivityEntry,
@@ -129,6 +129,152 @@ function TreeNode({ node, onSelect, depth = 0 }: {
       {expanded && hasChildren && node.children.map((child) => (
         <TreeNode key={child.id} node={child} onSelect={onSelect} depth={depth + 1} />
       ))}
+    </div>
+  );
+}
+
+// ── AI Assistant Panel ──────────────────────────────────────────
+
+function AIPanel({ detail, onUpdate }: { detail: WorkItemDetail; onUpdate: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [aiResult, setAiResult] = useState<Record<string, any> | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const childTypeMap: Record<string, string> = {
+    theme: 'initiative', initiative: 'epic', epic: 'feature',
+    feature: 'story', story: 'task', bug: 'task',
+  };
+  const targetChildType = childTypeMap[detail.item_type] || 'task';
+
+  const run = async (fn: () => Promise<any>, label: string) => {
+    setLoading(true);
+    setAiResult(null);
+    try {
+      const res = await fn();
+      setAiResult(res.data);
+      toast.success(`${label} complete`);
+    } catch {
+      toast.error(`${label} failed`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="border border-indigo-200 rounded-lg bg-indigo-50/50">
+      <button
+        className="w-full flex items-center justify-between p-3 text-sm font-semibold text-indigo-700"
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span className="flex items-center gap-1.5"><Sparkles className="w-4 h-4" /> AI Assistant</span>
+        {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+      </button>
+
+      {expanded && (
+        <div className="px-3 pb-3 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-xs font-medium text-indigo-700 hover:bg-indigo-100 transition-colors disabled:opacity-50"
+              disabled={loading}
+              onClick={() => run(
+                () => aiApi.writeStory(detail.title, detail.description || '', detail.item_type),
+                'Write Story',
+              )}
+            >
+              <Wand2 className="w-3 h-3" /> Write Story
+            </button>
+            <button
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-xs font-medium text-indigo-700 hover:bg-indigo-100 transition-colors disabled:opacity-50"
+              disabled={loading}
+              onClick={() => run(
+                () => aiApi.generateAC(detail.title, detail.description || ''),
+                'Generate AC',
+              )}
+            >
+              <FileCheck className="w-3 h-3" /> Generate AC
+            </button>
+            <button
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-xs font-medium text-indigo-700 hover:bg-indigo-100 transition-colors disabled:opacity-50"
+              disabled={loading}
+              onClick={() => run(
+                () => aiApi.decompose(detail.title, detail.description || '', detail.item_type, targetChildType),
+                'Decompose',
+              )}
+            >
+              <Split className="w-3 h-3" /> Decompose
+            </button>
+            <button
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-xs font-medium text-indigo-700 hover:bg-indigo-100 transition-colors disabled:opacity-50"
+              disabled={loading}
+              onClick={() => run(
+                () => aiApi.suggestImprovements(detail.title, detail.description || '', detail.item_type),
+                'Suggest Improvements',
+              )}
+            >
+              <Lightbulb className="w-3 h-3" /> Improve
+            </button>
+          </div>
+
+          {loading && (
+            <div className="text-xs text-indigo-500 animate-pulse py-2">AI is thinking...</div>
+          )}
+
+          {aiResult && (
+            <div className="bg-white border border-indigo-200 rounded-md p-3 text-sm space-y-2 max-h-64 overflow-y-auto">
+              {/* Write Story result */}
+              {aiResult.description && (
+                <div><span className="font-medium text-gray-700">Description:</span> <span className="text-gray-600">{String(aiResult.description)}</span></div>
+              )}
+              {aiResult.acceptance_criteria && typeof aiResult.acceptance_criteria === 'string' && (
+                <div>
+                  <span className="font-medium text-gray-700">Acceptance Criteria:</span>
+                  <pre className="text-xs text-gray-600 whitespace-pre-wrap bg-gray-50 p-2 rounded mt-1">{String(aiResult.acceptance_criteria)}</pre>
+                </div>
+              )}
+              {aiResult.definition_of_done && Array.isArray(aiResult.definition_of_done) && (
+                <div>
+                  <span className="font-medium text-gray-700">Definition of Done:</span>
+                  <ul className="list-disc list-inside text-xs text-gray-600 mt-1">
+                    {(aiResult.definition_of_done as string[]).map((d, i) => <li key={i}>{d}</li>)}
+                  </ul>
+                </div>
+              )}
+              {aiResult.story_points_suggestion != null && (
+                <div className="text-xs"><span className="font-medium text-gray-700">SP suggestion:</span> {String(aiResult.story_points_suggestion)}</div>
+              )}
+              {/* Decompose result */}
+              {aiResult.children && Array.isArray(aiResult.children) && (
+                <div>
+                  <span className="font-medium text-gray-700">Suggested Children:</span>
+                  <div className="space-y-1 mt-1">
+                    {(aiResult.children as Array<{title: string; description: string; story_points_suggestion: number}>).map((c, i) => (
+                      <div key={i} className="bg-gray-50 rounded p-2 text-xs">
+                        <div className="font-medium text-gray-800">{c.title}</div>
+                        <div className="text-gray-500">{c.description} &middot; ~{c.story_points_suggestion} SP</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {/* Improve result */}
+              {aiResult.improved_title && (
+                <div><span className="font-medium text-gray-700">Improved Title:</span> <span className="text-gray-600">{String(aiResult.improved_title)}</span></div>
+              )}
+              {aiResult.improved_description && (
+                <div><span className="font-medium text-gray-700">Improved Description:</span> <span className="text-gray-600">{String(aiResult.improved_description)}</span></div>
+              )}
+              {aiResult.suggestions && Array.isArray(aiResult.suggestions) && (
+                <div>
+                  <span className="font-medium text-gray-700">Suggestions:</span>
+                  <ul className="list-disc list-inside text-xs text-gray-600 mt-1">
+                    {(aiResult.suggestions as string[]).map((s, i) => <li key={i}>{s}</li>)}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -279,6 +425,9 @@ function DetailPanel({ itemId, onClose }: { itemId: number; onClose: () => void 
             </div>
           </div>
         )}
+
+        {/* AI Assistant */}
+        <AIPanel detail={detail} onUpdate={() => queryClient.invalidateQueries({ queryKey: ['work-item-detail', itemId] })} />
 
         {/* Meta */}
         <div className="text-xs text-gray-400 space-y-1 pt-3 border-t">

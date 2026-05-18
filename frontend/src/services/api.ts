@@ -191,6 +191,21 @@ export const aiApi = {
       instruction,
       full_page_html: fullPageHtml,
     }),
+  // Work-item AI
+  writeStory: (title: string, context?: string, itemType?: string) =>
+    api.post('/ai/work/write-story', { title, context: context || '', item_type: itemType || 'story' }),
+  generateAC: (title: string, description?: string) =>
+    api.post('/ai/work/generate-ac', { title, description: description || '' }),
+  decompose: (title: string, description?: string, itemType?: string, targetChildType?: string) =>
+    api.post('/ai/work/decompose', {
+      title, description: description || '',
+      item_type: itemType || 'epic',
+      target_child_type: targetChildType || 'feature',
+    }),
+  validateHierarchy: (itemsJson: string) =>
+    api.post('/ai/work/validate-hierarchy', { items_json: itemsJson }),
+  suggestImprovements: (title: string, description?: string, itemType?: string) =>
+    api.post('/ai/work/suggest-improvements', { title, description: description || '', item_type: itemType || 'story' }),
 };
 
 // --- Governance ---

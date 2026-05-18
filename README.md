@@ -60,10 +60,15 @@ nexusops/
 - Connection Score — completeness indicator for document linkage
 
 ### 2. Work Tracking & Agile Board
-- Hierarchical work items: Initiative → Epic → Feature → Story → Sub-Task → Bug
+- **6-level agile hierarchy**: Theme → Initiative → Epic → Feature → Story/Bug → Task/Sub-task
+- Strict parent-child enforcement (e.g., Stories must live under Features)
+- Rollup progress & story points from children to parents
+- Cascade status updates (auto-close parent when all children done)
 - Scrum/Kanban boards, sprint planning, backlog views
-- Custom fields and workflows
-- Real-time status sync across all connected views
+- Comments, attachments, watchers, work item links, activity log
+- Teams with project assignments
+- Frontend: hierarchy tree view, board view, list view, detail panel, create modal
+- **AI-powered**: Story writer, acceptance criteria generator, item decomposer, improvement suggester
 
 ### 3. GitHub Deep Integration
 - Branches, PRs, commits auto-linked to Stories/Bugs
@@ -167,14 +172,14 @@ Once running, visit:
 |---|---|---|---|
 | Authentication | ✅ Register + Login + JWT | ✅ Login / Register pages | ✅ |
 | Document Hub | ✅ Spaces / Sections / Pages / Versions | ✅ CRUD UI | ✅ |
-| Work Tracker | ✅ Items / Boards / Sprints / Transitions | ✅ Board view + forms | ✅ |
+| Work Tracker | ✅ 6-level hierarchy + comments/watchers/links/activity/teams + AI | ✅ Tree/Board/List views + detail panel + AI assistant | ✅ |
 | Connectivity Engine | ✅ Links / Scores / Tracing | ✅ (via Dashboard) | ✅ |
 | GitHub Integration | ✅ Repos / PRs / Webhooks / Unlinked PR detect | ✅ Repo + PR views | ✅ |
 | Search | ✅ Unified hybrid search | ✅ Search page | ✅ |
 | Governance | ✅ Rules / Alerts / Health / Staleness check | ✅ Rules + Alerts UI | ✅ |
 | **Data Import** | ✅ Confluence XML/HTML + Jira CSV/JSON | ✅ Import page with file upload + data preview | ✅ |
 | **Enhanced Documents** | ✅ Rich editor, hierarchy, attachments, permissions | ✅ TipTap editor + tree view + file uploads | ⏳ |
-| **AI Assistant** | ⏳ Placeholder (IT AIA integration pending) | ⏳ UI ready | ⏳ |
+| **AI Assistant** | ✅ Dell AIA GenAI (SSO) + mock fallback — editor AI + work-item AI | ✅ Inline editor AI + work-item AI panel | ✅ |
 
 **55/55 backend integration tests passing** (29 core + 26 import).
 
@@ -224,6 +229,18 @@ Import your existing data from Confluence and Jira:
 
 All original data points are preserved — Jira keys, assignees, reporters, components, fix versions, timestamps — accessible via the work item detail view.
 
+### Work Items AI Features (v0.6.0)
+
+| Feature | Endpoint | Description |
+|---|---|---|
+| **Story Writer** | `POST /ai/work/write-story` | Generate full user story body (description, AC, DoD, SP estimate) from a title |
+| **AC Generator** | `POST /ai/work/generate-ac` | Given/When/Then acceptance criteria from title + description |
+| **Decomposer** | `POST /ai/work/decompose` | Break large items into 3-8 child items with estimates |
+| **Improvement Suggester** | `POST /ai/work/suggest-improvements` | Improved title, description, and actionable tips |
+| **Hierarchy Validator** | `POST /ai/work/validate-hierarchy` | Detect Agile anti-patterns in item hierarchy |
+
+All AI features gracefully fall back to mock responses when Dell AIA is unavailable.
+
 ## Key Dependencies
 
 ### Backend (Python)
@@ -231,6 +248,7 @@ All original data points are preserved — Jira keys, assignees, reporters, comp
 - python-jose (JWT), passlib + bcrypt (auth)
 - httpx (GitHub API), python-slugify
 - pydantic 2.10, pydantic-settings
+- openai (Dell AIA GenAI client), certifi
 
 ### Frontend (TypeScript)
 - React 18, React Router 6, Vite 6

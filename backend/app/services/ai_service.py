@@ -147,20 +147,56 @@ async def _chat(system: str, user: str, retry: int = 0) -> str:
             logger.warning(f"Rate-limited — waiting {delay}s (attempt {retry+1}/{MAX_RETRIES})")
             await asyncio.sleep(delay)
             return await _chat(system, user, retry + 1)
+        is_conn = any(k in err.lower() for k in ["connection error", "connection refused", "connect", "timeout", "unreachable"])
+        if is_conn:
+            logger.warning(f"LLM connection failed — falling back to mock: {e}")
+            return _mock_response(user)
         logger.error(f"LLM error: {e}")
         raise
 
 
 def _mock_response(user_prompt: str) -> str:
     """Fallback when aia_auth / Dell API not available."""
-    # Return a lightly enhanced version of the input for dev/demo
-    if "enhance" in user_prompt.lower() or "improve" in user_prompt.lower():
+    lower = user_prompt.lower()
+
+    # Work-item AI mocks
+    if "item type:" in lower and "title:" in lower:
+        title = user_prompt.split("Title:")[-1].strip().split("\n")[0]
+        return json.dumps({
+            "description": f"As a user, I want to {title.lower()}, so that the system is improved.",
+            "acceptance_criteria": f"Given the system is running\nWhen I {title.lower()}\nThen the expected outcome occurs",
+            "definition_of_done": ["Code reviewed", "Unit tests pass", "Documentation updated"],
+            "story_points_suggestion": 5,
+        })
+    if "decompose" in lower:
+        title = user_prompt.split(":")[-1].strip().split("\n")[0]
+        return json.dumps([
+            {"title": f"Research for {title}", "description": "Investigate options and document findings.", "story_points_suggestion": 3},
+            {"title": f"Implement core {title}", "description": "Build the main functionality.", "story_points_suggestion": 5},
+            {"title": f"Test {title}", "description": "Write tests and verify behavior.", "story_points_suggestion": 3},
+            {"title": f"Document {title}", "description": "Update docs and runbooks.", "story_points_suggestion": 2},
+        ])
+    if "acceptance criteria" in lower or "given" in lower:
+        return ("Given the system is in default state\nWhen the user performs the action\nThen the expected result is observed\n\n"
+                "Given an edge case scenario\nWhen unexpected input is provided\nThen the system handles it gracefully")
+    if "hierarchy" in lower and "analyze" in lower:
+        return json.dumps({"valid": True, "issues": [], "suggestions": ["Consider adding acceptance criteria to all stories."]})
+    if "review the work item" in lower or "suggest improvements" in lower:
+        title = user_prompt.split("Title:")[-1].strip().split("\n")[0] if "Title:" in user_prompt else "Untitled"
+        return json.dumps({
+            "improved_title": f"[Improved] {title}",
+            "improved_description": f"Improved description for: {title}",
+            "suggestions": ["Add acceptance criteria", "Break down into smaller tasks", "Define clear done criteria"],
+        })
+
+    # Document editor mocks
+    if "enhance" in lower or "improve" in lower:
         return "<p><em>(AI-enhanced placeholder)</em> The selected content has been polished for clarity and flow.</p>"
-    if "rewrite" in user_prompt.lower():
+    if "rewrite" in lower:
         return "<p><em>(AI-rewritten placeholder)</em> Content rewritten in the requested style.</p>"
-    if "summarize" in user_prompt.lower() or "summary" in user_prompt.lower():
+    if "summarize" in lower or "summary" in lower:
         return "This is a placeholder summary of the provided content."
-    if "title" in user_prompt.lower():
+    if "title" in lower:
         return "Suggested Title Placeholder"
     return "<p><em>(AI placeholder)</em> This is a mock response. Configure aia_auth for real AI.</p>"
 
@@ -212,3 +248,124 @@ Use appropriate heading tags, paragraphs, and lists. Do NOT wrap in markdown fen
             ctx = f"\n\nFull page context (for reference only — edit ONLY the selected fragment):\n{full_page_html[:3000]}"
         user = f"Instruction: {instruction}\n\nSelected text to edit:\n{selected_html}{ctx}"
         return await _chat(self.SYSTEM_EDITOR, user)
+
+    # ── Work-Item AI Features ────────────────────────────────────
+
+    SYSTEM_WORK_ITEM = """You are an expert Agile coach and product manager.
+You help teams write clear, actionable work items following industry best practices.
+Return ONLY the requested content in plain text or structured format as specified.
+Do NOT wrap in markdown code fences unless explicitly asked."""
+
+    async def write_story(self, title: str, context: str = "", item_type: str = "story") -> dict:
+        """Generate a full user story / work item body from a title.
+        
+        Returns dict with: description, acceptance_criteria, definition_of_done, story_points_suggestion.
+        """
+        system = self.SYSTEM_WORK_ITEM + """
+When writing a user story, output a valid JSON object with exactly these keys:
+- "description": A clear description in "As a [role], I want [goal], so that [benefit]" format
+- "acceptance_criteria": A string with Given/When/Then acceptance criteria (multiple scenarios separated by newlines)
+- "definition_of_done": A JSON array of strings representing DoD checklist items
+- "story_points_suggestion": An integer (1, 2, 3, 5, 8, 13) based on estimated complexity
+Return ONLY the JSON, no markdown fences, no extra text."""
+
+        user = f"Item type: {item_type}\nTitle: {title}"
+        if context:
+            user += f"\nContext: {context}"
+
+        raw = await _chat(system, user)
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return {
+                "description": raw,
+                "acceptance_criteria": "",
+                "definition_of_done": [],
+                "story_points_suggestion": 3,
+            }
+
+    async def generate_acceptance_criteria(self, title: str, description: str = "") -> str:
+        """Generate acceptance criteria in Given/When/Then format."""
+        system = self.SYSTEM_WORK_ITEM + """
+Generate acceptance criteria in Given/When/Then format. 
+Write 3-5 scenarios covering the main flow, edge cases, and error handling.
+Return plain text, each scenario on its own line."""
+
+        user = f"Title: {title}"
+        if description:
+            user += f"\nDescription: {description}"
+        return await _chat(system, user)
+
+    async def decompose_item(self, title: str, description: str = "",
+                              item_type: str = "epic",
+                              target_child_type: str = "feature") -> list:
+        """Decompose a large work item into smaller child items.
+        
+        Returns a list of dicts with: title, description, story_points_suggestion.
+        """
+        system = self.SYSTEM_WORK_ITEM + f"""
+Decompose the given {item_type} into 3-8 child {target_child_type} items.
+Return a valid JSON array where each element has:
+- "title": Short, actionable title
+- "description": 1-2 sentence description
+- "story_points_suggestion": Integer estimate (1,2,3,5,8,13)
+Return ONLY the JSON array, no markdown fences."""
+
+        user = f"{item_type.title()}: {title}"
+        if description:
+            user += f"\nDescription: {description}"
+
+        raw = await _chat(system, user)
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return [{"title": f"Sub-item for: {title}", "description": raw, "story_points_suggestion": 3}]
+
+    async def validate_hierarchy(self, items_json: str) -> dict:
+        """Validate a hierarchy of work items for completeness and consistency.
+        
+        Returns dict with: valid (bool), issues (list of strings), suggestions (list of strings).
+        """
+        system = self.SYSTEM_WORK_ITEM + """
+Analyze the given work item hierarchy for common Agile anti-patterns:
+- Orphan items without clear parent linkage
+- Epics that are too large (>40 story points)
+- Stories without acceptance criteria
+- Missing levels in the hierarchy
+- Unbalanced trees (one branch much larger than others)
+
+Return a valid JSON object with:
+- "valid": boolean (true if no critical issues)
+- "issues": array of strings describing problems found
+- "suggestions": array of strings with improvement recommendations
+Return ONLY the JSON, no markdown fences."""
+
+        return json.loads(await _chat(system, f"Hierarchy:\n{items_json}"))
+
+    async def suggest_improvements(self, title: str, description: str = "",
+                                     item_type: str = "story") -> dict:
+        """Suggest improvements for an existing work item.
+        
+        Returns dict with: improved_title, improved_description, suggestions.
+        """
+        system = self.SYSTEM_WORK_ITEM + """
+Review the work item and suggest improvements.
+Return a valid JSON object with:
+- "improved_title": A clearer, more actionable title
+- "improved_description": An improved description
+- "suggestions": Array of strings with specific improvement tips
+Return ONLY the JSON, no markdown fences."""
+
+        user = f"Type: {item_type}\nTitle: {title}"
+        if description:
+            user += f"\nDescription: {description}"
+
+        raw = await _chat(system, user)
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return {
+                "improved_title": title,
+                "improved_description": raw,
+                "suggestions": [],
+            }
