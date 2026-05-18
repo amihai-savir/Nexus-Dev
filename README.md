@@ -1,0 +1,184 @@
+# 🧠 NexusOps — Unified Development Intelligence Platform
+
+> A Next-Generation Platform Replacing Confluence + Jira + Jira Align + SharePoint Docs, with Deep GitHub Integration — in One Connected, AI-Powered Workspace.
+
+## Overview
+
+NexusOps eliminates fragmentation across development tools by building a single, deeply connected platform where **every artifact — from a business capability to a line of code — is traceable, governed, searchable, and AI-augmented**.
+
+**North Star:** Nothing ships without a connected trail from business intent to shipped code — enforced, governed, AI-assisted, and always searchable.
+
+## Architecture
+
+### Tech Stack
+
+| Layer | Technology |
+|---|---|
+| **Backend** | Python 3.13 + FastAPI (REST + WebSocket) |
+| **Frontend** | React 18 + TypeScript + TailwindCSS + shadcn/ui |
+| **Database** | PostgreSQL 16 + pgvector |
+| **Cache** | Redis 7 |
+| **Search** | PostgreSQL full-text search + pgvector semantic search |
+| **Auth** | OAuth 2.0 + JWT |
+| **Containerization** | Docker + Docker Compose |
+
+### Project Structure
+
+```
+nexusops/
+├── backend/               # FastAPI backend
+│   ├── app/
+│   │   ├── api/           # API route handlers
+│   │   ├── core/          # Config, security, database
+│   │   ├── models/        # SQLAlchemy ORM models
+│   │   ├── schemas/       # Pydantic request/response schemas
+│   │   ├── services/      # Business logic layer
+│   │   └── main.py        # Application entrypoint
+│   ├── alembic/           # Database migrations
+│   ├── tests/             # Backend tests
+│   └── requirements.txt   # Python dependencies
+├── frontend/              # React frontend
+│   ├── src/
+│   │   ├── components/    # Reusable UI components
+│   │   ├── pages/         # Page-level components
+│   │   ├── hooks/         # Custom React hooks
+│   │   ├── services/      # API client services
+│   │   ├── store/         # State management
+│   │   └── types/         # TypeScript type definitions
+│   └── package.json
+├── docker-compose.yml     # Multi-service orchestration
+└── README.md
+```
+
+## Core Modules (Phase 1)
+
+### 1. Document & Knowledge Hub
+- Block-based rich-text page editor
+- Hierarchical Spaces → Sections → Pages structure
+- File versioning and document management
+- Page-level change history and rollback
+- Connection Score — completeness indicator for document linkage
+
+### 2. Work Tracking & Agile Board
+- Hierarchical work items: Initiative → Epic → Feature → Story → Sub-Task → Bug
+- Scrum/Kanban boards, sprint planning, backlog views
+- Custom fields and workflows
+- Real-time status sync across all connected views
+
+### 3. GitHub Deep Integration
+- Branches, PRs, commits auto-linked to Stories/Bugs
+- PR titles auto-stamped with linked ticket IDs
+- Unlinked PR detector
+- CI/CD status bubbled up to Epic/Feature level
+
+### 4. Connectivity Engine
+- Universal Entity Graph with bidirectional traceability
+- Connection Score per artifact
+- Forward/backward trace: Capability → Feature → Story → PR → Code → Test → Deployment
+- Staleness detection and data freshness rules
+
+### 5. Hybrid Search
+- Unified search across all entity types
+- Keyword + vector semantic search
+- Filters by entity type, project, team, date, status
+
+### 6. Rules Engine
+- Configurable enforcement rules (hard/soft mode)
+- Story completion gates
+- Unlinked PR blocking
+- Stale doc warnings
+
+## Getting Started
+
+### Prerequisites
+- Docker & Docker Compose
+- Node.js 20+ (for frontend development)
+- Python 3.12+ (for backend development)
+
+### Quick Start (Docker)
+
+```bash
+# Clone the repository
+git clone <repo-url>
+cd nexusops
+
+# Start all services
+docker-compose up -d
+
+# Backend: http://localhost:8000
+# Frontend: http://localhost:3000
+# API Docs: http://localhost:8000/docs
+```
+
+### Local Development (no Docker required)
+
+The backend defaults to **SQLite** when no `DATABASE_URL` env var is set, so you can run locally without PostgreSQL or Docker.
+
+```bash
+# Backend
+cd backend
+pip install -r requirements.txt
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+
+# Frontend (separate terminal)
+cd frontend
+npm install
+npm run dev   # Starts on http://localhost:3000, proxies /api to backend
+```
+
+### Running Integration Tests
+
+```bash
+# With backend running on port 8001:
+cd backend
+python tests/test_api_integration.py
+```
+
+## Environment Variables
+
+| Variable | Description | Default |
+|---|---|---|
+| `DATABASE_URL` | Database connection string | `sqlite+aiosqlite:///./nexusops.db` (local) / `postgresql+asyncpg://...` (prod) |
+| `REDIS_URL` | Redis connection string | `redis://localhost:6379/0` |
+| `SECRET_KEY` | JWT secret key | (required) |
+| `GITHUB_CLIENT_ID` | GitHub OAuth App client ID | (optional) |
+| `GITHUB_CLIENT_SECRET` | GitHub OAuth App secret | (optional) |
+| `GITHUB_WEBHOOK_SECRET` | GitHub webhook secret | (optional) |
+
+## API Documentation
+
+Once running, visit:
+- **Swagger UI**: http://localhost:8000/docs
+- **ReDoc**: http://localhost:8000/redoc
+
+## Phase 1 Status
+
+| Module | Backend API | Frontend UI | Tests |
+|---|---|---|---|
+| Authentication | ✅ Register + Login + JWT | ✅ Login / Register pages | ✅ |
+| Document Hub | ✅ Spaces / Sections / Pages / Versions | ✅ CRUD UI | ✅ |
+| Work Tracker | ✅ Items / Boards / Sprints / Transitions | ✅ Board view + forms | ✅ |
+| Connectivity Engine | ✅ Links / Scores / Tracing | ✅ (via Dashboard) | ✅ |
+| GitHub Integration | ✅ Repos / PRs / Webhooks / Unlinked PR detect | ✅ Repo + PR views | ✅ |
+| Search | ✅ Unified hybrid search | ✅ Search page | ✅ |
+| Governance | ✅ Rules / Alerts / Health / Staleness check | ✅ Rules + Alerts UI | ✅ |
+
+**29/29 backend integration tests passing.**
+
+## Key Dependencies
+
+### Backend (Python)
+- FastAPI 0.115, SQLAlchemy 2.0, asyncpg, aiosqlite
+- python-jose (JWT), passlib + bcrypt (auth)
+- httpx (GitHub API), python-slugify
+- pydantic 2.10, pydantic-settings
+
+### Frontend (TypeScript)
+- React 18, React Router 6, Vite 6
+- TailwindCSS 3, Lucide React (icons)
+- Axios, Zustand (state), React Query
+- React Hot Toast (notifications)
+
+## License
+
+Proprietary — All Rights Reserved.

@@ -1,0 +1,121 @@
+import axios from 'axios';
+
+const API_BASE = '/api/v1';
+
+const api = axios.create({
+  baseURL: API_BASE,
+  headers: { 'Content-Type': 'application/json' },
+});
+
+// Attach JWT token to every request
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('nexusops_token');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// Handle 401 globally
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      localStorage.removeItem('nexusops_token');
+      localStorage.removeItem('nexusops_user');
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  },
+);
+
+export default api;
+
+// --- Auth ---
+export const authApi = {
+  register: (data: { email: string; username: string; full_name: string; password: string }) =>
+    api.post('/auth/register', data),
+  login: (username: string, password: string) => {
+    const formData = new URLSearchParams();
+    formData.append('username', username);
+    formData.append('password', password);
+    return api.post('/auth/login', formData, {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    });
+  },
+};
+
+// --- Documents ---
+export const documentsApi = {
+  getSpaces: () => api.get('/documents/spaces'),
+  createSpace: (data: { name: string; description?: string }) => api.post('/documents/spaces', data),
+  getSpace: (id: number) => api.get(`/documents/spaces/${id}`),
+  updateSpace: (id: number, data: { name?: string; description?: string }) => api.put(`/documents/spaces/${id}`, data),
+  deleteSpace: (id: number) => api.delete(`/documents/spaces/${id}`),
+  getSections: (spaceId: number) => api.get(`/documents/spaces/${spaceId}/sections`),
+  createSection: (data: { name: string; space_id: number; description?: string }) => api.post('/documents/sections', data),
+  getPages: (sectionId: number) => api.get(`/documents/sections/${sectionId}/pages`),
+  createPage: (data: { title: string; content?: string; section_id: number }) => api.post('/documents/pages', data),
+  getPage: (id: number) => api.get(`/documents/pages/${id}`),
+  updatePage: (id: number, data: { title?: string; content?: string; change_summary?: string }) => api.put(`/documents/pages/${id}`, data),
+  deletePage: (id: number) => api.delete(`/documents/pages/${id}`),
+  getPageVersions: (id: number) => api.get(`/documents/pages/${id}/versions`),
+};
+
+// --- Work Items ---
+export const workApi = {
+  getItems: (params?: Record<string, string | number>) => api.get('/work/items', { params }),
+  createItem: (data: Record<string, unknown>) => api.post('/work/items', data),
+  getItem: (id: number) => api.get(`/work/items/${id}`),
+  getItemByKey: (key: string) => api.get(`/work/items/key/${key}`),
+  updateItem: (id: number, data: Record<string, unknown>) => api.put(`/work/items/${id}`, data),
+  transitionItem: (id: number, data: { new_status: string }) => api.post(`/work/items/${id}/transition`, data),
+  deleteItem: (id: number) => api.delete(`/work/items/${id}`),
+  getBoards: (params?: Record<string, string>) => api.get('/work/boards', { params }),
+  createBoard: (data: Record<string, unknown>) => api.post('/work/boards', data),
+  getBoard: (id: number) => api.get(`/work/boards/${id}`),
+  getSprints: (boardId: number) => api.get(`/work/boards/${boardId}/sprints`),
+  createSprint: (data: Record<string, unknown>) => api.post('/work/sprints', data),
+  startSprint: (id: number) => api.post(`/work/sprints/${id}/start`),
+  completeSprint: (id: number) => api.post(`/work/sprints/${id}/complete`),
+};
+
+// --- Links ---
+export const linksApi = {
+  createLink: (data: Record<string, unknown>) => api.post('/links/', data),
+  getEntityLinks: (entityType: string, entityId: number, direction?: string) =>
+    api.get(`/links/entity/${entityType}/${entityId}`, { params: { direction } }),
+  deleteLink: (id: number) => api.delete(`/links/${id}`),
+  getConnectionScore: (entityType: string, entityId: number) =>
+    api.get(`/links/score/${entityType}/${entityId}`),
+  forwardTrace: (entityType: string, entityId: number, maxDepth?: number) =>
+    api.get(`/links/trace/forward/${entityType}/${entityId}`, { params: { max_depth: maxDepth } }),
+  backwardTrace: (entityType: string, entityId: number, maxDepth?: number) =>
+    api.get(`/links/trace/backward/${entityType}/${entityId}`, { params: { max_depth: maxDepth } }),
+};
+
+// --- GitHub ---
+export const githubApi = {
+  getRepos: () => api.get('/github/repos'),
+  registerRepo: (data: Record<string, unknown>) => api.post('/github/repos', data),
+  getRepo: (id: number) => api.get(`/github/repos/${id}`),
+  getRepoPRs: (repoId: number) => api.get(`/github/repos/${repoId}/prs`),
+  getUnlinkedPRs: () => api.get('/github/unlinked-prs'),
+};
+
+// --- Search ---
+export const searchApi = {
+  search: (data: { query: string; entity_types?: string[]; project_key?: string; limit?: number }) =>
+    api.post('/search/', data),
+};
+
+// --- Governance ---
+export const governanceApi = {
+  getRules: (projectKey?: string) => api.get('/governance/rules', { params: { project_key: projectKey } }),
+  createRule: (data: Record<string, unknown>) => api.post('/governance/rules', data),
+  updateRule: (id: number, data: Record<string, unknown>) => api.put(`/governance/rules/${id}`, data),
+  getAlerts: (status?: string) => api.get('/governance/alerts', { params: { status } }),
+  resolveAlert: (id: number) => api.post(`/governance/alerts/${id}/resolve`),
+  getProjectHealth: (projectKey: string) => api.get(`/governance/health/${projectKey}`),
+  runStalenessCheck: () => api.post('/governance/staleness-check'),
+};
