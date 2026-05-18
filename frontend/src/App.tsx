@@ -11,6 +11,7 @@ import BoardPage from './pages/BoardPage';
 import SearchPage from './pages/SearchPage';
 import GovernancePage from './pages/GovernancePage';
 import GitHubPage from './pages/GitHubPage';
+import ImportPage from './pages/ImportPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -42,6 +43,7 @@ export default function App() {
                 <Route path="/search" element={<SearchPage />} />
                 <Route path="/governance" element={<GovernancePage />} />
                 <Route path="/github" element={<GitHubPage />} />
+                <Route path="/import" element={<ImportPage />} />
               </Routes>
             </Layout>
           </ProtectedRoute>

@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import {
   LayoutDashboard, FileText, Kanban, Search, Shield,
-  Github, Menu, X, LogOut, ChevronDown, Brain
+  Github, Menu, X, LogOut, ChevronDown, Brain, Upload
 } from 'lucide-react';
 
 const navigation = [
@@ -13,6 +13,7 @@ const navigation = [
   { name: 'Search', href: '/search', icon: Search },
   { name: 'Governance', href: '/governance', icon: Shield },
   { name: 'GitHub', href: '/github', icon: Github },
+  { name: 'Import', href: '/import', icon: Upload },
 ];
 
 export default function Layout({ children }: { children: React.ReactNode }) {

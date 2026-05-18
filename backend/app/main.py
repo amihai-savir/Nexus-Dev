@@ -11,6 +11,7 @@ from app.api.links import router as links_router
 from app.api.github import router as github_router
 from app.api.search import router as search_router
 from app.api.governance import router as governance_router
+from app.api.imports import router as imports_router
 
 
 @asynccontextmanager
@@ -46,6 +47,7 @@ app.include_router(links_router, prefix=API_PREFIX)
 app.include_router(github_router, prefix=API_PREFIX)
 app.include_router(search_router, prefix=API_PREFIX)
 app.include_router(governance_router, prefix=API_PREFIX)
+app.include_router(imports_router, prefix=API_PREFIX)
 
 
 @app.get("/")

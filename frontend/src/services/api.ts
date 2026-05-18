@@ -109,6 +109,25 @@ export const searchApi = {
     api.post('/search/', data),
 };
 
+// --- Import ---
+export const importApi = {
+  importConfluence: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/import/confluence', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  importJira: (file: File, projectKey: string) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('project_key', projectKey);
+    return api.post('/import/jira', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+};
+
 // --- Governance ---
 export const governanceApi = {
   getRules: (projectKey?: string) => api.get('/governance/rules', { params: { project_key: projectKey } }),

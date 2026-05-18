@@ -114,6 +114,16 @@ docker-compose up -d
 
 The backend defaults to **SQLite** when no `DATABASE_URL` env var is set, so you can run locally without PostgreSQL or Docker.
 
+```powershell
+# One-command start (PowerShell) — installs deps, starts both servers:
+.\start.ps1
+
+# Or skip dependency install:
+.\start.ps1 -SkipInstall
+```
+
+Or manually:
+
 ```bash
 # Backend
 cd backend
@@ -162,8 +172,20 @@ Once running, visit:
 | GitHub Integration | ✅ Repos / PRs / Webhooks / Unlinked PR detect | ✅ Repo + PR views | ✅ |
 | Search | ✅ Unified hybrid search | ✅ Search page | ✅ |
 | Governance | ✅ Rules / Alerts / Health / Staleness check | ✅ Rules + Alerts UI | ✅ |
+| **Data Import** | ✅ Confluence XML/HTML + Jira CSV/JSON | ✅ Import page with file upload + data preview | ✅ |
 
-**29/29 backend integration tests passing.**
+**55/55 backend integration tests passing** (29 core + 26 import).
+
+### Data Import
+
+Import your existing data from Confluence and Jira:
+
+| Source | Formats | What Gets Imported |
+|---|---|---|
+| **Confluence** | `.xml` (entities.xml), `.zip` (HTML export) | Spaces → Sections → Pages with full content + version history |
+| **Jira** | `.csv` (Issue Navigator export), `.json` (REST API) | Board, Sprints, Work Items (Epics, Stories, Bugs, Sub-tasks) with status, priority, story points, labels, and all original Jira fields preserved in `custom_fields` |
+
+All original data points are preserved — Jira keys, assignees, reporters, components, fix versions, timestamps — accessible via the work item detail view.
 
 ## Key Dependencies
 
