@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import Layout from './components/Layout';
@@ -23,29 +23,53 @@ export default function App() {
   const loadFromStorage = useAuthStore((s) => s.loadFromStorage);
   const login = useAuthStore((s) => s.login);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const [booting, setBooting] = useState(true);
 
   useEffect(() => {
-    // First try to restore session from localStorage
-    loadFromStorage();
-  }, [loadFromStorage]);
+    let cancelled = false;
 
-  const ssoAttempted = useRef(false);
-  useEffect(() => {
-    // If not authenticated after loading from storage, try SSO once
-    if (!isAuthenticated && !ssoAttempted.current) {
-      ssoAttempted.current = true;
-      import('./services/api').then(({ authApi }) => {
-        authApi.ssoLogin()
-          .then((response) => {
-            const { access_token, user } = response.data;
-            login(user, access_token);
-          })
-          .catch(() => {
-            // SSO not available, user will need to login manually
-          });
-      });
+    async function boot() {
+      // 1. Try restoring session from localStorage
+      loadFromStorage();
+
+      // If already authenticated from storage, done
+      const token = localStorage.getItem('nexusops_token');
+      const userStr = localStorage.getItem('nexusops_user');
+      if (token && userStr) {
+        setBooting(false);
+        return;
+      }
+
+      // 2. Not authenticated — try automatic SSO
+      try {
+        const { authApi } = await import('./services/api');
+        const response = await authApi.ssoLogin();
+        if (!cancelled) {
+          const { access_token, user } = response.data;
+          login(user, access_token);
+        }
+      } catch {
+        // SSO not available — user will see login page
+      } finally {
+        if (!cancelled) setBooting(false);
+      }
     }
-  }, [isAuthenticated, login]);
+
+    boot();
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Show loading spinner while SSO is being attempted
+  if (booting) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center space-y-3">
+          <div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm text-gray-500">Connecting...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <Routes>
