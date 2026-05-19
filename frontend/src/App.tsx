@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import Layout from './components/Layout';
@@ -29,9 +29,11 @@ export default function App() {
     loadFromStorage();
   }, [loadFromStorage]);
 
+  const ssoAttempted = useRef(false);
   useEffect(() => {
-    // If not authenticated after loading from storage, try SSO
-    if (!isAuthenticated) {
+    // If not authenticated after loading from storage, try SSO once
+    if (!isAuthenticated && !ssoAttempted.current) {
+      ssoAttempted.current = true;
       import('./services/api').then(({ authApi }) => {
         authApi.ssoLogin()
           .then((response) => {

@@ -9,14 +9,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.user import User
 from app.core.security import create_access_token
+from app.core.config import settings
 
 
 class SSOService:
     def __init__(self, db: AsyncSession):
         self.db = db
-        self.ad_domain = os.getenv("AD_DOMAIN", "")  # e.g., "CORP"
-        self.ad_server = os.getenv("AD_SERVER", "")  # e.g., "ldap://dc.corp.local"
-        self.auto_create_users = os.getenv("SSO_AUTO_CREATE_USERS", "true").lower() == "true"
+        self.ad_domain = settings.AD_DOMAIN
+        self.ad_server = settings.AD_SERVER
+        self.auto_create_users = settings.SSO_AUTO_CREATE_USERS.lower() == "true"
 
     async def authenticate_from_windows(self, request: Request) -> Optional[dict]:
         """Authenticate user from Windows credentials (NTLM/Kerberos).
@@ -36,7 +37,7 @@ class SSOService:
         )
 
         # TEST MODE: If SSO_TEST_MODE is enabled, use current Windows user
-        test_mode = os.getenv("SSO_TEST_MODE", "false").lower() == "true"
+        test_mode = settings.SSO_TEST_MODE.lower() == "true"
         if not username and test_mode:
             import getpass
             try:

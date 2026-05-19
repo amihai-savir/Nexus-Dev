@@ -16,11 +16,13 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Handle 401 globally
+// Handle 401 globally — skip for SSO and login endpoints
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const url = error.config?.url || '';
+    const skipPaths = ['/auth/sso', '/auth/login', '/auth/register'];
+    if (error.response?.status === 401 && !skipPaths.some((p) => url.includes(p))) {
       localStorage.removeItem('nexusops_token');
       localStorage.removeItem('nexusops_user');
       window.location.href = '/login';

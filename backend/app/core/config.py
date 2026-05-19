@@ -34,10 +34,10 @@ class Settings(BaseSettings):
     GITHUB_WEBHOOK_SECRET: str = ""
     
     # SSO Configuration
-    AD_DOMAIN: str = ""
+    AD_DOMAIN: str = "corp.local"
     AD_SERVER: str = ""
     SSO_AUTO_CREATE_USERS: str = "true"
-    SSO_TEST_MODE: str = "false"  # Enable to test SSO with current Windows user
+    SSO_TEST_MODE: str = "true"  # Uses current Windows user for SSO in local dev
     GITHUB_API_BASE: str = "https://api.github.com"
 
     # Staleness Thresholds (days)
