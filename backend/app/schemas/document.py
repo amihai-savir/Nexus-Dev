@@ -18,6 +18,8 @@ class SpaceResponse(BaseModel):
     description: Optional[str]
     owner_id: int
     sensitivity: SensitivityLevel
+    ai_summary: Optional[str] = None
+    ai_summary_updated_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
 
@@ -48,6 +50,8 @@ class SectionResponse(BaseModel):
     space_id: int
     parent_section_id: Optional[int]
     order_index: int
+    ai_summary: Optional[str] = None
+    ai_summary_updated_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
 

@@ -9,7 +9,10 @@ import re
 import json
 import logging
 import asyncio
+import uuid
 import zipfile
+import functools
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import certifi
@@ -45,6 +48,7 @@ class SSOAuthProvider(httpx.Auth):
 
     def __init__(self):
         self.aia_auth_available = AIA_AUTH_AVAILABLE
+        self.correlation_id = os.urandom(16).hex()
 
     def auth_flow(self, request):
         if not self.aia_auth_available:
@@ -53,12 +57,14 @@ class SSOAuthProvider(httpx.Auth):
             try:
                 access_token = aia_auth.sso()
                 token = access_token.token
+                logger.info(f"[SSO] Fresh token generated (expires: {getattr(access_token, 'exp', 'unknown')})")
             except Exception as e:
                 logger.error(f"SSO token generation failed: {e}")
                 raise
         request.headers["Authorization"] = f"Bearer {token}"
         request.headers["Content-Type"] = "application/json"
         request.headers["accept"] = "*/*"
+        request.headers["x-correlation-id"] = self.correlation_id
         yield request
 
 
@@ -92,6 +98,12 @@ AIA_REASONING = os.getenv("AIA_REASONING_EFFORT", "low")
 USE_SSO = os.getenv("USE_SSO", "true").lower() == "true"
 
 
+# Thread pool for running sync OpenAI calls off the event loop
+_executor = ThreadPoolExecutor(max_workers=4)
+LLM_TIMEOUT = 45  # seconds – max time for a single LLM call
+HTTP_TIMEOUT = 30  # seconds – httpx connect + read timeout
+
+
 def _init_llm_client():
     """Lazy-initialise the Dell GenAI OpenAI-compatible client."""
     global _client, _llm_available  # noqa: PLW0603
@@ -100,7 +112,11 @@ def _init_llm_client():
     try:
         _update_certifi_with_dell_certs()
         auth = SSOAuthProvider()
-        http_client = httpx.Client(auth=auth, verify=certifi.where())
+        http_client = httpx.Client(
+            auth=auth,
+            verify=certifi.where(),
+            timeout=httpx.Timeout(HTTP_TIMEOUT, connect=10),
+        )
         _client = OpenAI(
             base_url=AIA_BASE_URL,
             http_client=http_client,
@@ -120,25 +136,38 @@ INITIAL_DELAY = 5
 MAX_DELAY = 60
 
 
+def _sync_chat(system: str, user: str) -> str:
+    """Synchronous LLM call — runs in thread pool to avoid blocking event loop."""
+    completion = _client.chat.completions.create(
+        model=AIA_MODEL,
+        extra_body={"reasoning_effort": AIA_REASONING},
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        stream=False,
+    )
+    content = completion.choices[0].message.content
+    return (content or "").strip()
+
+
 async def _chat(system: str, user: str, retry: int = 0) -> str:
-    """Send a chat completion request with exponential-backoff retry."""
+    """Send a chat completion request with timeout + exponential-backoff retry."""
     _init_llm_client()
     if not _llm_available or _client is None:
         logger.warning("LLM unavailable — returning mock response")
         return _mock_response(user)
 
     try:
-        completion = _client.chat.completions.create(
-            model=AIA_MODEL,
-            extra_body={"reasoning_effort": AIA_REASONING},
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            stream=False,
+        loop = asyncio.get_event_loop()
+        result = await asyncio.wait_for(
+            loop.run_in_executor(_executor, functools.partial(_sync_chat, system, user)),
+            timeout=LLM_TIMEOUT,
         )
-        content = completion.choices[0].message.content
-        return (content or "").strip()
+        return result
+    except asyncio.TimeoutError:
+        logger.warning(f"LLM call timed out after {LLM_TIMEOUT}s — falling back to mock")
+        return _mock_response(user)
     except Exception as e:
         err = str(e)
         is_rate = any(k in err.lower() for k in ["429", "rate limit", "too many requests", "throttle"])

@@ -91,6 +91,29 @@ async def list_sections(
     return await service.get_sections(space_id)
 
 
+# --- Section / Space AI Summary ---
+@router.get("/sections/{section_id}/summary")
+async def get_section_summary(
+    section_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Get executive summary + TOC for a section. Cached; regenerates only when pages change."""
+    service = DocumentService(db)
+    return await service.get_section_summary(section_id)
+
+
+@router.get("/spaces/{space_id}/summary")
+async def get_space_summary(
+    space_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Get executive summary + TOC for a space. Cached; regenerates only when pages change."""
+    service = DocumentService(db)
+    return await service.get_space_summary(space_id)
+
+
 # --- Pages ---
 @router.post("/pages", response_model=PageResponse, status_code=201)
 async def create_page(

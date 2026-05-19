@@ -27,6 +27,9 @@ class Space(Base):
     description = Column(Text, nullable=True)
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     sensitivity = Column(SAEnum(SensitivityLevel), default=SensitivityLevel.INTERNAL)
+    ai_summary = Column(Text, nullable=True)  # Cached executive summary + TOC
+    ai_summary_updated_at = Column(DateTime(timezone=True), nullable=True)
+    pages_hash = Column(String(64), nullable=True)  # Hash of page ids+updated_at to detect changes
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -43,6 +46,9 @@ class Section(Base):
     space_id = Column(Integer, ForeignKey("spaces.id"), nullable=False)
     parent_section_id = Column(Integer, ForeignKey("sections.id"), nullable=True)
     order_index = Column(Integer, default=0)
+    ai_summary = Column(Text, nullable=True)  # Cached executive summary + TOC
+    ai_summary_updated_at = Column(DateTime(timezone=True), nullable=True)
+    pages_hash = Column(String(64), nullable=True)  # Hash of page ids+updated_at to detect changes
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 

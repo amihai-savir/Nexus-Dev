@@ -1,3 +1,6 @@
+import hashlib
+import re
+from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from fastapi import HTTPException, status
@@ -7,6 +10,7 @@ from app.models.document import Space, Section, Page, PageVersion
 from app.schemas.document import (
     SpaceCreate, SpaceUpdate, SectionCreate, PageCreate, PageUpdate,
 )
+from app.services.ai_service import AIService
 
 
 class DocumentService:
@@ -184,5 +188,140 @@ class DocumentService:
         In a full implementation this would parse block-based JSON content."""
         if not content:
             return ""
-        # For now, return as-is (content is plain text or markdown)
-        return content[:10000]
+        # Strip HTML tags for plain text
+        text = re.sub(r'<[^>]+>', ' ', content)
+        text = re.sub(r'\s+', ' ', text).strip()
+        return text[:10000]
+
+    # --- Section / Space AI Summary ---
+
+    def _compute_pages_hash(self, pages: List[Page]) -> str:
+        """Hash of page ids + updated_at to detect changes."""
+        parts = sorted(f"{p.id}:{p.updated_at.isoformat() if p.updated_at else ''}" for p in pages)
+        return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+    async def _collect_section_pages(self, section_id: int) -> List[Page]:
+        """Get all pages in a section (including sub-pages)."""
+        result = await self.db.execute(
+            select(Page).where(Page.section_id == section_id).order_by(Page.order_index)
+        )
+        return list(result.scalars().all())
+
+    async def _collect_space_pages(self, space_id: int) -> List[Page]:
+        """Get all pages across all sections in a space."""
+        sections = await self.get_sections(space_id)
+        all_pages: List[Page] = []
+        for section in sections:
+            pages = await self._collect_section_pages(section.id)
+            all_pages.extend(pages)
+        return all_pages
+
+    async def get_section_summary(self, section_id: int) -> dict:
+        """Get or generate executive summary + TOC for a section.
+        
+        Only regenerates when pages have changed (hash mismatch).
+        Returns dict with: name, ai_summary, ai_summary_updated_at, pages_count, toc.
+        """
+        section = await self.get_section(section_id)
+        pages = await self._collect_section_pages(section_id)
+        current_hash = self._compute_pages_hash(pages)
+
+        # Build TOC (always fresh)
+        toc = [{"id": p.id, "title": p.title, "updated_at": p.updated_at.isoformat() if p.updated_at else None}
+               for p in pages]
+
+        # Check if cached summary is still valid
+        if section.ai_summary and section.pages_hash == current_hash:
+            return {
+                "name": section.name,
+                "ai_summary": section.ai_summary,
+                "ai_summary_updated_at": section.ai_summary_updated_at.isoformat() if section.ai_summary_updated_at else None,
+                "pages_count": len(pages),
+                "toc": toc,
+                "cached": True,
+            }
+
+        # Generate new summary
+        ai_summary = await self._generate_summary(section.name, pages)
+        section.ai_summary = ai_summary
+        section.ai_summary_updated_at = datetime.now(timezone.utc)
+        section.pages_hash = current_hash
+        await self.db.flush()
+        await self.db.refresh(section)
+
+        return {
+            "name": section.name,
+            "ai_summary": ai_summary,
+            "ai_summary_updated_at": section.ai_summary_updated_at.isoformat() if section.ai_summary_updated_at else None,
+            "pages_count": len(pages),
+            "toc": toc,
+            "cached": False,
+        }
+
+    async def get_space_summary(self, space_id: int) -> dict:
+        """Get or generate executive summary + TOC for a space."""
+        space = await self.get_space(space_id)
+        all_pages = await self._collect_space_pages(space_id)
+        current_hash = self._compute_pages_hash(all_pages)
+        sections = await self.get_sections(space_id)
+
+        # Build TOC grouped by section
+        toc_sections = []
+        for sec in sections:
+            sec_pages = [p for p in all_pages if p.section_id == sec.id]
+            toc_sections.append({
+                "section_id": sec.id,
+                "section_name": sec.name,
+                "pages": [{"id": p.id, "title": p.title, "updated_at": p.updated_at.isoformat() if p.updated_at else None}
+                          for p in sec_pages],
+            })
+
+        if space.ai_summary and space.pages_hash == current_hash:
+            return {
+                "name": space.name,
+                "ai_summary": space.ai_summary,
+                "ai_summary_updated_at": space.ai_summary_updated_at.isoformat() if space.ai_summary_updated_at else None,
+                "pages_count": len(all_pages),
+                "sections_count": len(sections),
+                "toc": toc_sections,
+                "cached": True,
+            }
+
+        ai_summary = await self._generate_summary(space.name, all_pages)
+        space.ai_summary = ai_summary
+        space.ai_summary_updated_at = datetime.now(timezone.utc)
+        space.pages_hash = current_hash
+        await self.db.flush()
+        await self.db.refresh(space)
+
+        return {
+            "name": space.name,
+            "ai_summary": ai_summary,
+            "ai_summary_updated_at": space.ai_summary_updated_at.isoformat() if space.ai_summary_updated_at else None,
+            "pages_count": len(all_pages),
+            "sections_count": len(sections),
+            "toc": toc_sections,
+            "cached": False,
+        }
+
+    async def _generate_summary(self, container_name: str, pages: List[Page]) -> str:
+        """Generate executive summary using AI based on page titles and content snippets."""
+        if not pages:
+            return f"No pages in **{container_name}** yet."
+
+        # Build page digest for the LLM prompt
+        digest_parts = []
+        for p in pages[:30]:  # Cap at 30 pages
+            plain = self._extract_plain_text(p.content or "")[:500]
+            digest_parts.append(f"- **{p.title}**: {plain}")
+        digest = "\n".join(digest_parts)
+
+        ai = AIService()
+        system = """You are a technical writer creating an executive summary for a documentation section.
+Write a concise executive summary (3-5 sentences) that captures the key themes and purpose.
+Then add a brief table of contents with one-line descriptions per page.
+Format as HTML with <h3>Executive Summary</h3> and <h3>Contents</h3> sections.
+Keep it professional and informative."""
+
+        user_prompt = f'Section: "{container_name}"\n\nPages:\n{digest}'
+        return await ai.generate_content(user_prompt, context=system)

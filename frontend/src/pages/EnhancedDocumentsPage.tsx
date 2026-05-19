@@ -6,6 +6,7 @@ import RichTextEditor from '../components/RichTextEditor';
 import {
   Save, X, Plus, Upload, Download, Trash2, Users, Clock, User,
   FileText, Paperclip, Shield, ChevronDown, Eye, Edit, Lock, Folder,
+  BookOpen, Sparkles, Loader2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '../store/authStore';
@@ -25,6 +26,8 @@ export default function EnhancedDocumentsPage() {
   const [showAttachments, setShowAttachments] = useState(false);
   const [newPageData, setNewPageData] = useState<{ sectionId: number; parentPageId?: number } | null>(null);
   const [newSectionSpaceId, setNewSectionSpaceId] = useState<number | null>(null);
+  const [selectedSectionId, setSelectedSectionId] = useState<number | null>(null);
+  const [selectedSpaceId, setSelectedSpaceId] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Fetch all data
@@ -61,6 +64,18 @@ export default function EnhancedDocumentsPage() {
     queryKey: ['page-detail', selectedPageId],
     queryFn: () => documentsApi.getPageDetail(selectedPageId!).then(r => r.data),
     enabled: !!selectedPageId,
+  });
+
+  const { data: sectionSummary, isLoading: sectionSummaryLoading } = useQuery({
+    queryKey: ['section-summary', selectedSectionId],
+    queryFn: () => documentsApi.getSectionSummary(selectedSectionId!).then(r => r.data),
+    enabled: !!selectedSectionId && !selectedPageId,
+  });
+
+  const { data: spaceSummary, isLoading: spaceSummaryLoading } = useQuery({
+    queryKey: ['space-summary', selectedSpaceId],
+    queryFn: () => documentsApi.getSpaceSummary(selectedSpaceId!).then(r => r.data),
+    enabled: !!selectedSpaceId && !selectedPageId && !selectedSectionId,
   });
 
   const { data: attachments = [], refetch: refetchAttachments } = useQuery({
@@ -232,7 +247,23 @@ export default function EnhancedDocumentsPage() {
               sections={allSections}
               pages={allPages}
               selectedPageId={selectedPageId || undefined}
-              onPageSelect={setSelectedPageId}
+              selectedSectionId={selectedSectionId || undefined}
+              selectedSpaceId={(!selectedSectionId && !selectedPageId && selectedSpaceId) || undefined}
+              onPageSelect={(pageId) => {
+                setSelectedPageId(pageId);
+                setSelectedSectionId(null);
+                setSelectedSpaceId(null);
+              }}
+              onSectionSelect={(sectionId) => {
+                setSelectedSectionId(sectionId);
+                setSelectedPageId(null);
+                setSelectedSpaceId(null);
+              }}
+              onSpaceSelect={(spaceId) => {
+                setSelectedSpaceId(spaceId);
+                setSelectedPageId(null);
+                setSelectedSectionId(null);
+              }}
               onCreatePage={(sectionId, parentPageId) => {
                 setNewPageData({ sectionId, parentPageId });
                 setShowNewPageModal(true);
@@ -315,12 +346,144 @@ export default function EnhancedDocumentsPage() {
               />
             </div>
           </>
+        ) : selectedSectionId ? (
+          /* Section Summary Panel */
+          <div className="flex-1 overflow-y-auto p-8">
+            <div className="max-w-3xl mx-auto">
+              <div className="flex items-center gap-3 mb-6">
+                <Folder className="w-7 h-7 text-yellow-500" />
+                <h1 className="text-2xl font-bold text-gray-900">
+                  {sectionSummary?.name || 'Section'}
+                </h1>
+                {sectionSummary?.cached && (
+                  <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">cached</span>
+                )}
+              </div>
+              {sectionSummaryLoading ? (
+                <div className="flex items-center gap-3 text-gray-500 py-12">
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>Generating summary...</span>
+                </div>
+              ) : sectionSummary ? (
+                <div className="space-y-6">
+                  <div className="bg-gradient-to-br from-indigo-50 to-blue-50 rounded-xl p-6 border border-indigo-100">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Sparkles className="w-4 h-4 text-indigo-500" />
+                      <span className="text-sm font-semibold text-indigo-700">AI Summary</span>
+                      {sectionSummary.ai_summary_updated_at && (
+                        <span className="text-xs text-gray-400 ml-auto">
+                          Updated {new Date(sectionSummary.ai_summary_updated_at).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="prose prose-sm max-w-none text-gray-700"
+                      dangerouslySetInnerHTML={{ __html: sectionSummary.ai_summary }}
+                    />
+                  </div>
+                  <div className="bg-white rounded-xl p-6 border border-gray-200">
+                    <h3 className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
+                      <BookOpen className="w-4 h-4" />
+                      Pages ({sectionSummary.pages_count})
+                    </h3>
+                    <div className="space-y-2">
+                      {sectionSummary.toc?.map((page: any) => (
+                        <button
+                          key={page.id}
+                          onClick={() => { setSelectedPageId(page.id); setSelectedSectionId(null); }}
+                          className="w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50 flex items-center gap-2 group"
+                        >
+                          <FileText className="w-4 h-4 text-blue-400" />
+                          <span className="text-sm font-medium text-gray-700 group-hover:text-indigo-600">{page.title}</span>
+                          {page.updated_at && (
+                            <span className="text-xs text-gray-400 ml-auto">
+                              {new Date(page.updated_at).toLocaleDateString()}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : selectedSpaceId ? (
+          /* Space Summary Panel */
+          <div className="flex-1 overflow-y-auto p-8">
+            <div className="max-w-3xl mx-auto">
+              <div className="flex items-center gap-3 mb-6">
+                <Folder className="w-7 h-7 text-nexus-500" />
+                <h1 className="text-2xl font-bold text-gray-900">
+                  {spaceSummary?.name || 'Space'}
+                </h1>
+                {spaceSummary?.cached && (
+                  <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">cached</span>
+                )}
+              </div>
+              {spaceSummaryLoading ? (
+                <div className="flex items-center gap-3 text-gray-500 py-12">
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>Generating summary...</span>
+                </div>
+              ) : spaceSummary ? (
+                <div className="space-y-6">
+                  <div className="bg-gradient-to-br from-purple-50 to-indigo-50 rounded-xl p-6 border border-purple-100">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Sparkles className="w-4 h-4 text-purple-500" />
+                      <span className="text-sm font-semibold text-purple-700">AI Summary</span>
+                      {spaceSummary.ai_summary_updated_at && (
+                        <span className="text-xs text-gray-400 ml-auto">
+                          Updated {new Date(spaceSummary.ai_summary_updated_at).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="prose prose-sm max-w-none text-gray-700"
+                      dangerouslySetInnerHTML={{ __html: spaceSummary.ai_summary }}
+                    />
+                  </div>
+                  <div className="bg-white rounded-xl p-6 border border-gray-200">
+                    <h3 className="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-2">
+                      <BookOpen className="w-4 h-4" />
+                      {spaceSummary.sections_count} Sections &middot; {spaceSummary.pages_count} Pages
+                    </h3>
+                    <div className="space-y-4">
+                      {spaceSummary.toc?.map((sec: any) => (
+                        <div key={sec.section_id}>
+                          <button
+                            onClick={() => { setSelectedSectionId(sec.section_id); setSelectedSpaceId(null); }}
+                            className="text-sm font-semibold text-gray-800 hover:text-indigo-600 flex items-center gap-2 mb-1"
+                          >
+                            <Folder className="w-4 h-4 text-yellow-500" />
+                            {sec.section_name}
+                          </button>
+                          <div className="ml-6 space-y-1">
+                            {sec.pages?.map((page: any) => (
+                              <button
+                                key={page.id}
+                                onClick={() => { setSelectedPageId(page.id); setSelectedSpaceId(null); }}
+                                className="w-full text-left px-2 py-1 rounded hover:bg-gray-50 flex items-center gap-2 group text-xs"
+                              >
+                                <FileText className="w-3 h-3 text-blue-400" />
+                                <span className="text-gray-600 group-hover:text-indigo-600">{page.title}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
         ) : (
           <div className="flex-1 flex items-center justify-center">
             <div className="text-center">
               <FileText className="w-16 h-16 mx-auto mb-4 text-gray-200" />
               <p className="text-lg text-gray-400 font-medium">Select a page to start editing</p>
-              <p className="text-sm text-gray-300 mt-1">Or create a new space from the sidebar</p>
+              <p className="text-sm text-gray-300 mt-1">Or click a section/space for a summary</p>
             </div>
           </div>
         )}

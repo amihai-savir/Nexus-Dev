@@ -27,7 +27,11 @@ interface DocumentTreeProps {
   sections: Section[];
   pages: Page[];
   selectedPageId?: number;
+  selectedSectionId?: number;
+  selectedSpaceId?: number;
   onPageSelect: (pageId: number) => void;
+  onSectionSelect?: (sectionId: number) => void;
+  onSpaceSelect?: (spaceId: number) => void;
   onCreatePage?: (sectionId: number, parentPageId?: number) => void;
   onCreateSection?: (spaceId: number) => void;
   onDeletePage?: (pageId: number) => void;
@@ -39,7 +43,11 @@ export default function DocumentTree({
   sections,
   pages,
   selectedPageId,
+  selectedSectionId,
+  selectedSpaceId,
   onPageSelect,
+  onSectionSelect,
+  onSpaceSelect,
   onCreatePage,
   onCreateSection,
   onDeletePage,
@@ -171,8 +179,13 @@ export default function DocumentTree({
     return (
       <div key={section.id} style={{ marginLeft: `${depth * 16}px` }}>
         <div
-          className="flex items-center gap-1 py-1.5 px-2 rounded cursor-pointer hover:bg-gray-100 group"
-          onClick={() => toggleSection(section.id)}
+          className={`flex items-center gap-1 py-1.5 px-2 rounded cursor-pointer group ${
+            selectedSectionId === section.id ? 'bg-indigo-50 text-indigo-700' : 'hover:bg-gray-100'
+          }`}
+          onClick={() => {
+            toggleSection(section.id);
+            onSectionSelect?.(section.id);
+          }}
           onContextMenu={(e) => handleContextMenu(e, 'section', section.id)}
         >
           <button className="p-0.5 hover:bg-gray-200 rounded">
@@ -217,8 +230,13 @@ export default function DocumentTree({
     return (
       <div key={space.id} className="mb-2">
         <div
-          className="flex items-center gap-1 py-2 px-2 rounded cursor-pointer hover:bg-gray-100 group"
-          onClick={() => toggleSpace(space.id)}
+          className={`flex items-center gap-1 py-2 px-2 rounded cursor-pointer group ${
+            selectedSpaceId === space.id ? 'bg-indigo-50 text-indigo-700' : 'hover:bg-gray-100'
+          }`}
+          onClick={() => {
+            toggleSpace(space.id);
+            onSpaceSelect?.(space.id);
+          }}
         >
           <button className="p-0.5 hover:bg-gray-200 rounded">
             {isExpanded ? (
