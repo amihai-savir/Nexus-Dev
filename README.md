@@ -178,6 +178,7 @@ Once running, visit:
 | Search | ✅ Unified hybrid search | ✅ Search page | ✅ |
 | Governance | ✅ Rules / Alerts / Health / Staleness check | ✅ Rules + Alerts UI | ✅ |
 | **Data Import** | ✅ Confluence XML/HTML + Jira CSV/JSON | ✅ Import page with file upload + data preview | ✅ |
+| **Data Export** | ✅ Confluence-compatible HTML ZIP export | ✅ Export button per space | ✅ |
 | **Enhanced Documents** | ✅ Rich editor, hierarchy, attachments, permissions | ✅ TipTap editor + tree view + file uploads | ⏳ |
 | **AI Assistant** | ✅ Dell AIA GenAI (SSO) + mock fallback — editor AI + work-item AI | ✅ Inline editor AI + work-item AI panel | ✅ |
 
@@ -224,10 +225,33 @@ Import your existing data from Confluence and Jira:
 
 | Source | Formats | What Gets Imported |
 |---|---|---|
-| **Confluence** | `.xml` (entities.xml), `.zip` (HTML export) | Spaces → Sections → Pages with full content + version history |
+| **Confluence** | `.xml` (entities.xml), `.zip` (HTML export) | Spaces → Sections → Pages with full hierarchy, content (extracted from `#main-content`), embedded images & file attachments, author & date metadata |
 | **Jira** | `.csv` (Issue Navigator export), `.json` (REST API) | Board, Sprints, Work Items (Epics, Stories, Bugs, Sub-tasks) with status, priority, story points, labels, and all original Jira fields preserved in `custom_fields` |
 
+**Confluence HTML Import Details**:
+- Parses `index.html` for nested page tree hierarchy
+- Extracts clean body content from `#main-content` (strips Confluence chrome)
+- Imports embedded images and file attachments to local storage
+- Rewrites attachment URLs in page content to NexusOps download endpoints
+- Preserves author name and creation date from page metadata
+- Strips oversized Confluence CSS class attributes while keeping HTML structure
+
 All original data points are preserved — Jira keys, assignees, reporters, components, fix versions, timestamps — accessible via the work item detail view.
+
+### Data Export
+
+Export spaces as Confluence-compatible HTML ZIP for migration back to Confluence:
+
+| Endpoint | Description |
+|---|---|
+| `GET /documents/spaces/{id}/export/confluence` | Download space as HTML ZIP with index.html, page files, and attachments |
+
+**Export Format** (Confluence-compatible):
+- `SpaceKey/index.html` — space metadata table + nested `<ul>` page tree
+- `SpaceKey/PageSlug_ID.html` — each page with breadcrumbs, title, author, body content
+- `SpaceKey/attachments/PageID/filename` — all page attachments
+- `SpaceKey/styles/site.css` — basic CSS for readability
+- Round-trip tested: export → re-import preserves all pages, hierarchy, and attachments
 
 ### Work Items AI Features (v0.6.0)
 

@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
+import io
 from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.models.user import User
@@ -15,6 +16,7 @@ from app.schemas.document import (
 from app.services.document_service import DocumentService
 from app.services.file_service import FileService
 from app.services.permission_service import PermissionService
+from app.services.export_service import ExportService
 
 router = APIRouter(prefix="/documents", tags=["Documents & Knowledge Hub"])
 
@@ -112,6 +114,27 @@ async def get_space_summary(
     """Get executive summary + TOC for a space. Cached; regenerates only when pages change."""
     service = DocumentService(db)
     return await service.get_space_summary(space_id)
+
+
+@router.get("/spaces/{space_id}/export/confluence")
+async def export_space_confluence(
+    space_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Export a space as a Confluence-compatible HTML ZIP.
+
+    The ZIP has the same structure as a Confluence HTML space export:
+      SpaceKey/index.html, SpaceKey/PageSlug_ID.html, SpaceKey/attachments/...
+    This can be imported back into Confluence or NexusOps.
+    """
+    export_service = ExportService(db)
+    zip_bytes = await export_service.export_space_confluence_html(space_id)
+    return StreamingResponse(
+        io.BytesIO(zip_bytes),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename=space-{space_id}-export.html.zip"},
+    )
 
 
 # --- Pages ---

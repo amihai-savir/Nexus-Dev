@@ -1,9 +1,10 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, ChevronRight, ChevronDown, GitBranch, LayoutList, Columns3, MessageSquare,
   Paperclip, Eye, Link2, Activity, X, Bug, Lightbulb, Target, Layers, Bookmark,
   CheckSquare, ListTodo, AlertTriangle, Sparkles, Wand2, Split, FileCheck,
+  Calendar, Clock, User, Save, Tag, Hash, BarChart3, Flag,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { workApi, aiApi } from '../services/api';
@@ -279,6 +280,18 @@ function AIPanel({ detail, onUpdate }: { detail: WorkItemDetail; onUpdate: () =>
   );
 }
 
+// ── Editable Field Helpers ───────────────────────────────────────
+
+function FieldRow({ icon: Icon, label, children }: { icon: React.ElementType; label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 py-1.5">
+      <Icon className="w-3.5 h-3.5 text-gray-400 mt-0.5 flex-shrink-0" />
+      <span className="text-xs font-medium text-gray-500 w-28 flex-shrink-0">{label}</span>
+      <div className="flex-1 text-sm text-gray-800 min-w-0">{children}</div>
+    </div>
+  );
+}
+
 // ── Item Detail Panel ───────────────────────────────────────────
 
 function DetailPanel({ itemId, onClose }: { itemId: number; onClose: () => void }) {
@@ -288,6 +301,57 @@ function DetailPanel({ itemId, onClose }: { itemId: number; onClose: () => void 
     queryFn: () => workApi.getItemDetail(itemId).then(r => r.data as WorkItemDetail),
   });
   const [commentBody, setCommentBody] = useState('');
+  const [activeTab, setActiveTab] = useState<'details' | 'comments' | 'activity' | 'ai'>('details');
+  const [editing, setEditing] = useState<Record<string, boolean>>({});
+  const [editValues, setEditValues] = useState<Record<string, any>>({});
+  const [dirty, setDirty] = useState(false);
+
+  // Sync edit values from detail
+  useEffect(() => {
+    if (detail && !dirty) {
+      setEditValues({
+        title: detail.title,
+        description: detail.description || '',
+        status: detail.status,
+        priority: detail.priority,
+        assignee_id: detail.assignee_id || '',
+        story_points: detail.story_points ?? '',
+        start_date: detail.start_date?.split('T')[0] || '',
+        due_date: detail.due_date?.split('T')[0] || '',
+        time_estimate_minutes: detail.time_estimate_minutes ?? '',
+        time_logged_minutes: detail.time_logged_minutes ?? 0,
+        acceptance_criteria: detail.acceptance_criteria || '',
+        strategic_objective: detail.strategic_objective || '',
+        problem_statement: detail.problem_statement || '',
+        business_value_statement: detail.business_value_statement || '',
+        user_value_statement: detail.user_value_statement || '',
+        severity: detail.severity || '',
+        environment: detail.environment || '',
+        browser_os: detail.browser_os || '',
+        root_cause: detail.root_cause || '',
+        product_area: detail.product_area || '',
+        risk_level: detail.risk_level || '',
+        labels: (detail.labels || []).join(', '),
+        target_quarter: detail.target_quarter || '',
+        release_version: detail.release_version || '',
+        fix_version: detail.fix_version || '',
+      });
+    }
+  }, [detail, dirty]);
+
+  const updateMutation = useMutation({
+    mutationFn: (data: Record<string, unknown>) => workApi.updateItem(itemId, data),
+    onSuccess: () => {
+      toast.success('Saved');
+      setDirty(false);
+      setEditing({});
+      queryClient.invalidateQueries({ queryKey: ['work-item-detail', itemId] });
+      queryClient.invalidateQueries({ queryKey: ['work-items'] });
+      queryClient.invalidateQueries({ queryKey: ['work-hierarchy'] });
+    },
+    onError: () => toast.error('Save failed'),
+  });
+
   const addCommentMutation = useMutation({
     mutationFn: (body: string) => workApi.addComment(itemId, { body }),
     onSuccess: () => {
@@ -297,146 +361,329 @@ function DetailPanel({ itemId, onClose }: { itemId: number; onClose: () => void 
     },
   });
 
-  if (!detail) return <div className="p-6 text-gray-400">Loading...</div>;
+  const handleSave = () => {
+    const payload: Record<string, unknown> = {};
+    if (editValues.title !== detail?.title) payload.title = editValues.title;
+    if (editValues.description !== (detail?.description || '')) payload.description = editValues.description;
+    if (editValues.priority !== detail?.priority) payload.priority = editValues.priority;
+    if (editValues.assignee_id && editValues.assignee_id !== detail?.assignee_id) payload.assignee_id = Number(editValues.assignee_id);
+    if (editValues.story_points !== '' && editValues.story_points !== detail?.story_points) payload.story_points = Number(editValues.story_points);
+    if (editValues.start_date && editValues.start_date !== detail?.start_date?.split('T')[0]) payload.start_date = editValues.start_date;
+    if (editValues.due_date && editValues.due_date !== detail?.due_date?.split('T')[0]) payload.due_date = editValues.due_date;
+    if (editValues.time_estimate_minutes !== '' && editValues.time_estimate_minutes !== detail?.time_estimate_minutes) payload.time_estimate_minutes = Number(editValues.time_estimate_minutes);
+    if (editValues.acceptance_criteria !== (detail?.acceptance_criteria || '')) payload.acceptance_criteria = editValues.acceptance_criteria;
+    if (editValues.strategic_objective !== (detail?.strategic_objective || '')) payload.strategic_objective = editValues.strategic_objective;
+    if (editValues.problem_statement !== (detail?.problem_statement || '')) payload.problem_statement = editValues.problem_statement;
+    if (editValues.business_value_statement !== (detail?.business_value_statement || '')) payload.business_value_statement = editValues.business_value_statement;
+    if (editValues.severity !== (detail?.severity || '')) payload.severity = editValues.severity || null;
+    if (editValues.environment !== (detail?.environment || '')) payload.environment = editValues.environment;
+    if (editValues.product_area !== (detail?.product_area || '')) payload.product_area = editValues.product_area;
+    if (editValues.risk_level !== (detail?.risk_level || '')) payload.risk_level = editValues.risk_level || null;
+    if (editValues.labels !== (detail?.labels || []).join(', ')) {
+      payload.labels = editValues.labels.split(',').map((l: string) => l.trim()).filter(Boolean);
+    }
+    if (editValues.target_quarter !== (detail?.target_quarter || '')) payload.target_quarter = editValues.target_quarter;
+    if (editValues.release_version !== (detail?.release_version || '')) payload.release_version = editValues.release_version;
+
+    if (Object.keys(payload).length === 0) {
+      toast('No changes');
+      return;
+    }
+    updateMutation.mutate(payload);
+  };
+
+  const handleStatusTransition = (newStatus: string) => {
+    workApi.transitionItem(itemId, { new_status: newStatus }).then((r) => {
+      if (r.data.blocked) {
+        toast.error(`Blocked: ${r.data.violations?.join('; ')}`);
+      } else {
+        toast.success('Status updated');
+        queryClient.invalidateQueries({ queryKey: ['work-item-detail', itemId] });
+        queryClient.invalidateQueries({ queryKey: ['work-items'] });
+        queryClient.invalidateQueries({ queryKey: ['work-hierarchy'] });
+      }
+    });
+  };
+
+  const ev = (field: string, value: any) => {
+    setEditValues(prev => ({ ...prev, [field]: value }));
+    setDirty(true);
+  };
+
+  if (!detail) return <div className="fixed inset-y-0 right-0 w-[640px] bg-white shadow-2xl border-l border-gray-200 z-50 flex items-center justify-center text-gray-400">Loading...</div>;
+
+  const statuses = ['backlog', 'todo', 'in_progress', 'in_review', 'testing', 'done', 'blocked', 'cancelled'];
 
   return (
-    <div className="fixed inset-y-0 right-0 w-[560px] bg-white shadow-2xl border-l border-gray-200 z-50 overflow-y-auto">
-      <div className="sticky top-0 bg-white border-b border-gray-200 p-4 flex items-center justify-between">
+    <div className="fixed inset-y-0 right-0 w-[640px] bg-white shadow-2xl border-l border-gray-200 z-50 flex flex-col">
+      {/* Header */}
+      <div className="sticky top-0 bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between z-10">
         <div className="flex items-center gap-2">
           <TypeBadge type={detail.item_type} />
           <span className="font-mono text-sm text-gray-500">{detail.key}</span>
+          {dirty && <span className="text-xs text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full">unsaved</span>}
         </div>
-        <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded"><X className="w-5 h-5" /></button>
+        <div className="flex items-center gap-2">
+          {dirty && (
+            <button onClick={handleSave} className="btn-primary text-xs flex items-center gap-1 px-3 py-1.5" disabled={updateMutation.isPending}>
+              <Save className="w-3.5 h-3.5" /> {updateMutation.isPending ? 'Saving...' : 'Save'}
+            </button>
+          )}
+          <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5" /></button>
+        </div>
       </div>
 
-      <div className="p-5 space-y-5">
-        <h2 className="text-xl font-bold text-gray-900">{detail.title}</h2>
+      {/* Title (always editable) */}
+      <div className="px-5 pt-4 pb-2">
+        <input
+          className="w-full text-xl font-bold text-gray-900 border-none outline-none bg-transparent placeholder-gray-300"
+          value={editValues.title || ''}
+          onChange={(e) => ev('title', e.target.value)}
+          placeholder="Title"
+        />
+      </div>
 
-        <div className="flex flex-wrap gap-2">
-          <StatusBadge status={detail.status} />
-          <PriorityBadge priority={detail.priority} />
-          {detail.story_points != null && (
-            <span className="text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">{detail.story_points} SP</span>
-          )}
-          {detail.severity && (
-            <span className="text-xs font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded">{detail.severity}</span>
-          )}
-        </div>
-
-        {detail.progress_pct > 0 && (
-          <div>
-            <div className="text-xs text-gray-500 mb-1">Progress: {detail.progress_pct}%</div>
-            <ProgressBar pct={detail.progress_pct} />
-          </div>
-        )}
-
-        {detail.description && (
-          <div>
-            <h3 className="text-sm font-semibold text-gray-700 mb-1">Description</h3>
-            <div className="text-sm text-gray-600 whitespace-pre-wrap">{detail.description}</div>
-          </div>
-        )}
-
-        {detail.acceptance_criteria && (
-          <div>
-            <h3 className="text-sm font-semibold text-gray-700 mb-1">Acceptance Criteria</h3>
-            <div className="text-sm text-gray-600 whitespace-pre-wrap bg-gray-50 p-3 rounded">{detail.acceptance_criteria}</div>
-          </div>
-        )}
-
-        {detail.strategic_objective && (
-          <div>
-            <h3 className="text-sm font-semibold text-gray-700 mb-1">Strategic Objective</h3>
-            <div className="text-sm text-gray-600">{detail.strategic_objective}</div>
-          </div>
-        )}
-
-        {detail.problem_statement && (
-          <div>
-            <h3 className="text-sm font-semibold text-gray-700 mb-1">Problem Statement</h3>
-            <div className="text-sm text-gray-600">{detail.problem_statement}</div>
-          </div>
-        )}
-
-        {/* Children */}
-        {detail.children && detail.children.length > 0 && (
-          <div>
-            <h3 className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-1">
-              <GitBranch className="w-4 h-4" /> Children ({detail.children.length})
-            </h3>
-            <div className="space-y-1">
-              {detail.children.map((child: WorkItem) => (
-                <div key={child.id} className="flex items-center gap-2 py-1 px-2 bg-gray-50 rounded text-sm">
-                  <TypeBadge type={child.item_type} />
-                  <span className="text-gray-400 font-mono text-xs">{child.key}</span>
-                  <span className="flex-1 truncate">{child.title}</span>
-                  <StatusBadge status={child.status} />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Comments */}
-        <div>
-          <h3 className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-1">
-            <MessageSquare className="w-4 h-4" /> Comments ({detail.comments?.length || 0})
-          </h3>
-          <div className="space-y-2 mb-3">
-            {(detail.comments || []).map((c: WorkItemComment) => (
-              <div key={c.id} className="bg-gray-50 rounded p-3 text-sm">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-medium text-gray-700">User #{c.author_id}</span>
-                  <span className="text-xs text-gray-400">{new Date(c.created_at).toLocaleString()}</span>
-                </div>
-                <div className="text-gray-600">{c.body}</div>
-              </div>
-            ))}
-          </div>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => { e.preventDefault(); if (commentBody.trim()) addCommentMutation.mutate(commentBody); }}
+      {/* Tabs */}
+      <div className="px-5 border-b border-gray-200 flex gap-4">
+        {([
+          ['details', 'Details'],
+          ['comments', `Comments (${detail.comments?.length || 0})`],
+          ['activity', 'Activity'],
+          ['ai', 'AI'],
+        ] as [string, string][]).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setActiveTab(key as typeof activeTab)}
+            className={`pb-2.5 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === key ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
           >
-            <input
-              className="flex-1 border rounded px-3 py-1.5 text-sm"
-              placeholder="Add a comment..."
-              value={commentBody}
-              onChange={(e) => setCommentBody(e.target.value)}
-            />
-            <button type="submit" className="btn-primary text-sm px-3 py-1.5">Post</button>
-          </form>
-        </div>
+            {label}
+          </button>
+        ))}
+      </div>
 
-        {/* Activity */}
-        {detail.activity_list && detail.activity_list.length > 0 && (
-          <div>
-            <h3 className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-1">
-              <Activity className="w-4 h-4" /> Activity
-            </h3>
-            <div className="space-y-1 max-h-40 overflow-y-auto">
-              {detail.activity_list.map((a: ActivityEntry) => (
-                <div key={a.id} className="text-xs text-gray-500 flex gap-2">
-                  <span className="text-gray-400">{new Date(a.created_at).toLocaleString()}</span>
-                  <span className="font-medium text-gray-600">{a.field_changed}</span>
-                  {a.old_value && <span className="line-through text-red-400">{a.old_value}</span>}
-                  {a.new_value && <span className="text-green-600">{a.new_value}</span>}
+      {/* Tab Content */}
+      <div className="flex-1 overflow-y-auto">
+        {activeTab === 'details' && (
+          <div className="p-5 space-y-4">
+            {/* Status + Priority row */}
+            <div className="flex gap-3">
+              <div className="flex-1">
+                <label className="text-xs font-medium text-gray-500 mb-1 block">Status</label>
+                <select
+                  className="input-field w-full text-sm"
+                  value={detail.status}
+                  onChange={(e) => handleStatusTransition(e.target.value)}
+                >
+                  {statuses.map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
+                </select>
+              </div>
+              <div className="flex-1">
+                <label className="text-xs font-medium text-gray-500 mb-1 block">Priority</label>
+                <select className="input-field w-full text-sm" value={editValues.priority} onChange={(e) => ev('priority', e.target.value)}>
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Progress */}
+            {detail.progress_pct > 0 && (
+              <div>
+                <label className="text-xs font-medium text-gray-500 mb-1 block">Progress: {detail.progress_pct}%</label>
+                <ProgressBar pct={detail.progress_pct} />
+              </div>
+            )}
+
+            {/* Key fields */}
+            <div className="bg-gray-50 rounded-lg p-3 space-y-0.5">
+              <FieldRow icon={User} label="Assignee">
+                <input className="border-none bg-transparent outline-none text-sm w-full" type="number" placeholder="User ID" value={editValues.assignee_id} onChange={(e) => ev('assignee_id', e.target.value)} />
+              </FieldRow>
+              <FieldRow icon={User} label="Reporter">
+                <span className="text-gray-600">User #{detail.reporter_id}</span>
+              </FieldRow>
+              <FieldRow icon={Hash} label="Story Points">
+                <input className="border-none bg-transparent outline-none text-sm w-16" type="number" placeholder="SP" value={editValues.story_points} onChange={(e) => ev('story_points', e.target.value)} />
+              </FieldRow>
+              <FieldRow icon={Calendar} label="Start Date">
+                <input className="border-none bg-transparent outline-none text-sm" type="date" value={editValues.start_date} onChange={(e) => ev('start_date', e.target.value)} />
+              </FieldRow>
+              <FieldRow icon={Calendar} label="Due Date">
+                <input className="border-none bg-transparent outline-none text-sm" type="date" value={editValues.due_date} onChange={(e) => ev('due_date', e.target.value)} />
+              </FieldRow>
+              <FieldRow icon={Clock} label="Estimate (min)">
+                <input className="border-none bg-transparent outline-none text-sm w-20" type="number" placeholder="Minutes" value={editValues.time_estimate_minutes} onChange={(e) => ev('time_estimate_minutes', e.target.value)} />
+              </FieldRow>
+              <FieldRow icon={Clock} label="Time Logged">
+                <span className="text-gray-600">{detail.time_logged_minutes || 0} min</span>
+              </FieldRow>
+              <FieldRow icon={Tag} label="Labels">
+                <input className="border-none bg-transparent outline-none text-sm w-full" placeholder="label1, label2" value={editValues.labels} onChange={(e) => ev('labels', e.target.value)} />
+              </FieldRow>
+              <FieldRow icon={Flag} label="Risk Level">
+                <select className="border-none bg-transparent outline-none text-sm" value={editValues.risk_level} onChange={(e) => ev('risk_level', e.target.value)}>
+                  <option value="">None</option>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </FieldRow>
+              <FieldRow icon={BarChart3} label="Target Quarter">
+                <input className="border-none bg-transparent outline-none text-sm" placeholder="e.g. Q3 2026" value={editValues.target_quarter} onChange={(e) => ev('target_quarter', e.target.value)} />
+              </FieldRow>
+              <FieldRow icon={Tag} label="Release">
+                <input className="border-none bg-transparent outline-none text-sm" placeholder="v1.0.0" value={editValues.release_version} onChange={(e) => ev('release_version', e.target.value)} />
+              </FieldRow>
+              {detail.item_type === 'bug' && (
+                <>
+                  <FieldRow icon={AlertTriangle} label="Severity">
+                    <select className="border-none bg-transparent outline-none text-sm" value={editValues.severity} onChange={(e) => ev('severity', e.target.value)}>
+                      <option value="">None</option>
+                      <option value="critical">Critical</option>
+                      <option value="major">Major</option>
+                      <option value="minor">Minor</option>
+                      <option value="trivial">Trivial</option>
+                    </select>
+                  </FieldRow>
+                  <FieldRow icon={ListTodo} label="Environment">
+                    <input className="border-none bg-transparent outline-none text-sm w-full" placeholder="Production, Staging..." value={editValues.environment} onChange={(e) => ev('environment', e.target.value)} />
+                  </FieldRow>
+                </>
+              )}
+              <FieldRow icon={Layers} label="Product Area">
+                <input className="border-none bg-transparent outline-none text-sm w-full" placeholder="Area" value={editValues.product_area} onChange={(e) => ev('product_area', e.target.value)} />
+              </FieldRow>
+            </div>
+
+            {/* Description */}
+            <div>
+              <label className="text-xs font-medium text-gray-500 mb-1 block">Description</label>
+              <textarea
+                className="input-field w-full h-24 text-sm"
+                placeholder="Describe the work item..."
+                value={editValues.description}
+                onChange={(e) => ev('description', e.target.value)}
+              />
+            </div>
+
+            {/* Acceptance Criteria */}
+            {['story', 'bug', 'feature'].includes(detail.item_type) && (
+              <div>
+                <label className="text-xs font-medium text-gray-500 mb-1 block">Acceptance Criteria</label>
+                <textarea
+                  className="input-field w-full h-20 text-sm"
+                  placeholder="Given... When... Then..."
+                  value={editValues.acceptance_criteria}
+                  onChange={(e) => ev('acceptance_criteria', e.target.value)}
+                />
+              </div>
+            )}
+
+            {/* Strategic fields for high-level items */}
+            {['theme', 'initiative', 'epic'].includes(detail.item_type) && (
+              <>
+                <div>
+                  <label className="text-xs font-medium text-gray-500 mb-1 block">Strategic Objective</label>
+                  <textarea className="input-field w-full h-16 text-sm" value={editValues.strategic_objective} onChange={(e) => ev('strategic_objective', e.target.value)} placeholder="What strategic goal does this serve?" />
                 </div>
-              ))}
+                <div>
+                  <label className="text-xs font-medium text-gray-500 mb-1 block">Business Value</label>
+                  <textarea className="input-field w-full h-16 text-sm" value={editValues.business_value_statement} onChange={(e) => ev('business_value_statement', e.target.value)} placeholder="What value does this deliver?" />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-gray-500 mb-1 block">Problem Statement</label>
+                  <textarea className="input-field w-full h-16 text-sm" value={editValues.problem_statement} onChange={(e) => ev('problem_statement', e.target.value)} placeholder="What problem are we solving?" />
+                </div>
+              </>
+            )}
+
+            {/* Children */}
+            {detail.children && detail.children.length > 0 && (
+              <div>
+                <h3 className="text-xs font-semibold text-gray-500 mb-2 flex items-center gap-1 uppercase tracking-wide">
+                  <GitBranch className="w-3.5 h-3.5" /> Children ({detail.children.length})
+                </h3>
+                <div className="space-y-1">
+                  {detail.children.map((child: WorkItem) => (
+                    <div key={child.id} className="flex items-center gap-2 py-1.5 px-2 bg-gray-50 rounded text-sm">
+                      <TypeBadge type={child.item_type} />
+                      <span className="text-gray-400 font-mono text-xs">{child.key}</span>
+                      <span className="flex-1 truncate">{child.title}</span>
+                      <StatusBadge status={child.status} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Meta */}
+            <div className="text-xs text-gray-400 space-y-1 pt-3 border-t">
+              <div>Created: {new Date(detail.created_at).toLocaleString()}</div>
+              <div>Updated: {new Date(detail.updated_at).toLocaleString()}</div>
+              {detail.resolved_at && <div>Resolved: {new Date(detail.resolved_at).toLocaleString()}</div>}
+              {detail.watchers && detail.watchers.length > 0 && (
+                <div className="flex items-center gap-1"><Eye className="w-3 h-3" /> {detail.watchers.length} watcher(s)</div>
+              )}
             </div>
           </div>
         )}
 
-        {/* AI Assistant */}
-        <AIPanel detail={detail} onUpdate={() => queryClient.invalidateQueries({ queryKey: ['work-item-detail', itemId] })} />
+        {activeTab === 'comments' && (
+          <div className="p-5 space-y-3">
+            <div className="space-y-2">
+              {(detail.comments || []).map((c: WorkItemComment) => (
+                <div key={c.id} className="bg-gray-50 rounded-lg p-3 text-sm">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-medium text-gray-700">User #{c.author_id}</span>
+                    <span className="text-xs text-gray-400">{new Date(c.created_at).toLocaleString()}</span>
+                  </div>
+                  <div className="text-gray-600 whitespace-pre-wrap">{c.body}</div>
+                </div>
+              ))}
+              {(!detail.comments || detail.comments.length === 0) && (
+                <div className="text-sm text-gray-400 py-4 text-center">No comments yet</div>
+              )}
+            </div>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => { e.preventDefault(); if (commentBody.trim()) addCommentMutation.mutate(commentBody); }}
+            >
+              <input className="flex-1 border rounded-lg px-3 py-2 text-sm" placeholder="Add a comment..." value={commentBody} onChange={(e) => setCommentBody(e.target.value)} />
+              <button type="submit" className="btn-primary text-sm px-4 py-2">Post</button>
+            </form>
+          </div>
+        )}
 
-        {/* Meta */}
-        <div className="text-xs text-gray-400 space-y-1 pt-3 border-t">
-          <div>Created: {new Date(detail.created_at).toLocaleString()}</div>
-          <div>Updated: {new Date(detail.updated_at).toLocaleString()}</div>
-          {detail.watchers && detail.watchers.length > 0 && (
-            <div className="flex items-center gap-1"><Eye className="w-3 h-3" /> {detail.watchers.length} watcher(s)</div>
-          )}
-        </div>
+        {activeTab === 'activity' && (
+          <div className="p-5">
+            {detail.activity_list && detail.activity_list.length > 0 ? (
+              <div className="space-y-2">
+                {detail.activity_list.map((a: ActivityEntry) => (
+                  <div key={a.id} className="flex gap-3 text-xs py-2 border-b border-gray-50">
+                    <span className="text-gray-400 flex-shrink-0 w-36">{new Date(a.created_at).toLocaleString()}</span>
+                    <div className="flex-1">
+                      <span className="font-medium text-gray-700">{a.field_changed}</span>
+                      {a.old_value && <span className="ml-2 line-through text-red-400">{a.old_value}</span>}
+                      {a.new_value && <span className="ml-2 text-green-600">&rarr; {a.new_value}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-sm text-gray-400 py-8 text-center">No activity recorded</div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'ai' && (
+          <div className="p-5">
+            <AIPanel detail={detail} onUpdate={() => queryClient.invalidateQueries({ queryKey: ['work-item-detail', itemId] })} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -467,6 +714,16 @@ function CreateItemModal({ projectKey, parentItem, onClose, onCreated }: {
     priority: 'medium' as WorkItemPriority,
     story_points: '',
     acceptance_criteria: '',
+    assignee_id: '',
+    start_date: '',
+    due_date: '',
+    labels: '',
+    severity: '',
+    product_area: '',
+    risk_level: '',
+    target_quarter: '',
+    strategic_objective: '',
+    time_estimate_minutes: '',
   });
 
   const createMutation = useMutation({
@@ -486,31 +743,46 @@ function CreateItemModal({ projectKey, parentItem, onClose, onCreated }: {
     ? Object.entries(TYPE_META).filter(([, v]) => v.allowedParent.includes(parentItem.item_type)).map(([k]) => k)
     : ['theme'];
 
+  const isHighLevel = ['theme', 'initiative', 'epic'].includes(form.item_type);
+  const isBug = form.item_type === 'bug';
+
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg">
-        <div className="flex items-center justify-between p-4 border-b">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between p-4 border-b flex-shrink-0">
           <h3 className="font-semibold text-lg">
             Create {parentItem ? `under ${parentItem.key}` : 'Root Item'}
           </h3>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded"><X className="w-5 h-5" /></button>
         </div>
         <form
-          className="p-4 space-y-3"
+          className="p-4 space-y-3 overflow-y-auto"
           onSubmit={(e) => {
             e.preventDefault();
-            createMutation.mutate({
+            const payload: Record<string, unknown> = {
               title: form.title,
               description: form.description || undefined,
               item_type: form.item_type,
               priority: form.priority,
               project_key: projectKey,
               parent_id: parentItem?.id || undefined,
-              story_points: form.story_points ? parseInt(form.story_points) : undefined,
-              acceptance_criteria: form.acceptance_criteria || undefined,
-            });
+            };
+            if (form.story_points) payload.story_points = parseInt(form.story_points);
+            if (form.acceptance_criteria) payload.acceptance_criteria = form.acceptance_criteria;
+            if (form.assignee_id) payload.assignee_id = Number(form.assignee_id);
+            if (form.start_date) payload.start_date = form.start_date;
+            if (form.due_date) payload.due_date = form.due_date;
+            if (form.labels) payload.labels = form.labels.split(',').map(l => l.trim()).filter(Boolean);
+            if (form.severity) payload.severity = form.severity;
+            if (form.product_area) payload.product_area = form.product_area;
+            if (form.risk_level) payload.risk_level = form.risk_level;
+            if (form.target_quarter) payload.target_quarter = form.target_quarter;
+            if (form.strategic_objective) payload.strategic_objective = form.strategic_objective;
+            if (form.time_estimate_minutes) payload.time_estimate_minutes = Number(form.time_estimate_minutes);
+            createMutation.mutate(payload);
           }}
         >
+          {/* Row 1: Type + Priority */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-medium text-gray-600 mb-1 block">Type</label>
@@ -530,26 +802,106 @@ function CreateItemModal({ projectKey, parentItem, onClose, onCreated }: {
               </select>
             </div>
           </div>
+
+          {/* Title */}
           <div>
             <label className="text-xs font-medium text-gray-600 mb-1 block">Title</label>
             <input className="input-field w-full" placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           </div>
+
+          {/* Description */}
           <div>
             <label className="text-xs font-medium text-gray-600 mb-1 block">Description</label>
             <textarea className="input-field w-full h-20" placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+
+          {/* Row 2: Assignee + SP + Estimate */}
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Assignee ID</label>
+              <input className="input-field w-full" type="number" placeholder="User ID" value={form.assignee_id} onChange={(e) => setForm({ ...form, assignee_id: e.target.value })} />
+            </div>
             <div>
               <label className="text-xs font-medium text-gray-600 mb-1 block">Story Points</label>
               <input className="input-field w-full" type="number" placeholder="SP" value={form.story_points} onChange={(e) => setForm({ ...form, story_points: e.target.value })} />
             </div>
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Estimate (min)</label>
+              <input className="input-field w-full" type="number" placeholder="Minutes" value={form.time_estimate_minutes} onChange={(e) => setForm({ ...form, time_estimate_minutes: e.target.value })} />
+            </div>
           </div>
-          {['story', 'bug'].includes(form.item_type) && (
+
+          {/* Row 3: Dates */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Start Date</label>
+              <input className="input-field w-full" type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Due Date</label>
+              <input className="input-field w-full" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
+            </div>
+          </div>
+
+          {/* Row 4: Labels + Product Area */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Labels</label>
+              <input className="input-field w-full" placeholder="label1, label2" value={form.labels} onChange={(e) => setForm({ ...form, labels: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Product Area</label>
+              <input className="input-field w-full" placeholder="e.g. Platform" value={form.product_area} onChange={(e) => setForm({ ...form, product_area: e.target.value })} />
+            </div>
+          </div>
+
+          {/* Row 5: Risk + Quarter */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Risk Level</label>
+              <select className="input-field w-full" value={form.risk_level} onChange={(e) => setForm({ ...form, risk_level: e.target.value })}>
+                <option value="">None</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Target Quarter</label>
+              <input className="input-field w-full" placeholder="e.g. Q3 2026" value={form.target_quarter} onChange={(e) => setForm({ ...form, target_quarter: e.target.value })} />
+            </div>
+          </div>
+
+          {/* Bug-specific: Severity */}
+          {isBug && (
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Severity</label>
+              <select className="input-field w-full" value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value })}>
+                <option value="">None</option>
+                <option value="critical">Critical</option>
+                <option value="major">Major</option>
+                <option value="minor">Minor</option>
+                <option value="trivial">Trivial</option>
+              </select>
+            </div>
+          )}
+
+          {/* Acceptance Criteria */}
+          {['story', 'bug', 'feature'].includes(form.item_type) && (
             <div>
               <label className="text-xs font-medium text-gray-600 mb-1 block">Acceptance Criteria</label>
               <textarea className="input-field w-full h-16" placeholder="Given... When... Then..." value={form.acceptance_criteria} onChange={(e) => setForm({ ...form, acceptance_criteria: e.target.value })} />
             </div>
           )}
+
+          {/* Strategic fields for high-level items */}
+          {isHighLevel && (
+            <div>
+              <label className="text-xs font-medium text-gray-600 mb-1 block">Strategic Objective</label>
+              <textarea className="input-field w-full h-16" placeholder="What strategic goal does this serve?" value={form.strategic_objective} onChange={(e) => setForm({ ...form, strategic_objective: e.target.value })} />
+            </div>
+          )}
+
           <div className="flex gap-2 pt-2">
             <button type="submit" className="btn-primary" disabled={createMutation.isPending}>
               {createMutation.isPending ? 'Creating...' : 'Create'}

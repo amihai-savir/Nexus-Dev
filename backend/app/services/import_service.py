@@ -9,11 +9,15 @@ Supported formats:
 import csv
 import io
 import json
+import mimetypes
+import os
 import re
+import uuid
 import zipfile
 from datetime import datetime, timezone
 from html.parser import HTMLParser
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 from xml.etree import ElementTree
 
 from fastapi import HTTPException
@@ -21,11 +25,13 @@ from slugify import slugify
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.document import Space, Section, Page, PageVersion
+from app.models.document import Space, Section, Page, PageVersion, PageAttachment
 from app.models.work_item import (
     WorkItem, Board, Sprint,
     WorkItemType, WorkItemStatus, WorkItemPriority,
 )
+
+UPLOAD_DIR = Path("uploads/attachments")
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +219,15 @@ class ImportService:
     async def _import_confluence_zip(
         self, zip_bytes: bytes, owner_id: int,
     ) -> Dict[str, Any]:
-        stats = {"spaces": 0, "sections": 0, "pages": 0, "skipped": 0}
+        """Import a Confluence HTML space export ZIP.
+
+        The ZIP has this structure:
+          SpaceKey/index.html          — space metadata + nested <ul> page tree
+          SpaceKey/Page-Title_ID.html  — each page (breadcrumbs + #main-content)
+          SpaceKey/attachments/ID/file — embedded images & attachments
+          SpaceKey/styles/site.css     — Confluence CSS (ignored)
+        """
+        stats = {"spaces": 0, "sections": 0, "pages": 0, "attachments": 0, "skipped": 0}
         try:
             zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
         except zipfile.BadZipFile:
@@ -224,52 +238,359 @@ class ImportService:
             xml_data = zf.read("entities.xml")
             return await self._import_confluence_xml(xml_data, owner_id)
 
-        # Otherwise treat as HTML export: folder structure = Space / Section / Page.html
-        # Typical layout: SpaceName/index.html, SpaceName/PageTitle.html, SpaceName/SubFolder/...
-        html_files = sorted([
-            n for n in zf.namelist()
-            if n.endswith((".html", ".htm")) and not n.startswith("__MACOSX")
-        ])
+        # ── 1. Discover the space folder and index.html ──
+        names = [n.replace("\\", "/") for n in zf.namelist()]
+        index_files = [n for n in names if n.endswith("/index.html") or n == "index.html"]
+        if not index_files:
+            # Fallback: any HTML files at all?
+            html_files = [n for n in names if n.endswith((".html", ".htm")) and "__MACOSX" not in n]
+            if not html_files:
+                raise HTTPException(400, "ZIP contains no HTML files")
+            # Use a simple fallback import
+            return await self._import_confluence_zip_simple(zf, names, owner_id)
 
-        if not html_files:
-            raise HTTPException(400, "ZIP contains no HTML files")
+        index_path = index_files[0]
+        space_folder = index_path.rsplit("/", 1)[0] + "/" if "/" in index_path else ""
+
+        # ── 2. Parse index.html for space name and page tree ──
+        index_html = zf.read(index_path).decode("utf-8", errors="replace")
+        space_name, page_tree = self._parse_confluence_index(index_html)
+        if not space_name:
+            space_name = space_folder.rstrip("/") or "Confluence Import"
+
+        space = await self._get_or_create_space(space_name, owner_id)
+        stats["spaces"] = 1
+
+        # ── 3. Build a map: filename → ZipInfo for quick lookup ──
+        zip_entry_map: Dict[str, zipfile.ZipInfo] = {}
+        for entry in zf.infolist():
+            zip_entry_map[entry.filename.replace("\\", "/")] = entry
+
+        # ── 4. Walk the page tree, create sections and pages ──
+        # Top-level pages become Sections; child pages become Pages within them.
+        section_order = 0
+        for top_node in page_tree:
+            section_order += 1
+            section = await self._create_section(top_node["title"], space.id)
+            section.order_index = section_order
+            stats["sections"] += 1
+
+            # Import the top-level page itself as a page inside the section
+            page = await self._import_confluence_page_html(
+                zf, zip_entry_map, space_folder, top_node["href"],
+                top_node["title"], section.id, owner_id, stats,
+            )
+
+            # Recursively import children
+            await self._import_confluence_children(
+                zf, zip_entry_map, space_folder,
+                top_node.get("children", []),
+                section.id, owner_id, page.id if page else None, stats, depth=1,
+            )
+
+        await self.db.flush()
+        return {"source": "confluence_html_zip", "stats": stats}
+
+    async def _import_confluence_children(
+        self, zf: zipfile.ZipFile, zip_map: Dict[str, zipfile.ZipInfo],
+        space_folder: str, children: List[Dict],
+        section_id: int, owner_id: int, parent_page_id: Optional[int],
+        stats: Dict[str, int], depth: int,
+    ):
+        """Recursively import child pages."""
+        order = 0
+        for node in children:
+            order += 1
+            page = await self._import_confluence_page_html(
+                zf, zip_map, space_folder, node["href"],
+                node["title"], section_id, owner_id, stats,
+                parent_page_id=parent_page_id, order_index=order,
+            )
+            if page and node.get("children"):
+                await self._import_confluence_children(
+                    zf, zip_map, space_folder, node["children"],
+                    section_id, owner_id, page.id, stats, depth + 1,
+                )
+
+    async def _import_confluence_page_html(
+        self, zf: zipfile.ZipFile, zip_map: Dict[str, zipfile.ZipInfo],
+        space_folder: str, href: str, fallback_title: str,
+        section_id: int, owner_id: int, stats: Dict[str, int],
+        parent_page_id: Optional[int] = None, order_index: int = 0,
+    ) -> Optional[Page]:
+        """Parse a single Confluence HTML page and import it with attachments."""
+        file_path = space_folder + href if space_folder and not href.startswith(space_folder) else href
+        if file_path not in zip_map:
+            # Try without space_folder
+            file_path = href
+        if file_path not in zip_map:
+            stats["skipped"] += 1
+            return None
+
+        try:
+            raw_html = zf.read(file_path).decode("utf-8", errors="replace")
+        except Exception:
+            stats["skipped"] += 1
+            return None
+
+        title, body_html, author, created_date = self._parse_confluence_page(raw_html, fallback_title)
+
+        # Create the page
+        content_plain = _html_to_text(body_html)
+        page = Page(
+            title=title,
+            slug=slugify(title),
+            content=body_html,
+            content_plain=content_plain[:10000] if content_plain else "",
+            section_id=section_id,
+            parent_page_id=parent_page_id,
+            order_index=order_index,
+            author_id=owner_id,
+            last_edited_by_id=owner_id,
+        )
+        if created_date:
+            page.created_at = created_date
+        self.db.add(page)
+        await self.db.flush()
+        await self.db.refresh(page)
+
+        # Create initial version
+        version = PageVersion(
+            page_id=page.id, version_number=1,
+            title=title, content=body_html, author_id=owner_id,
+            change_summary="Imported from Confluence",
+        )
+        self.db.add(version)
+        stats["pages"] += 1
+
+        # ── Import attachments referenced in the page ──
+        attachment_refs = re.findall(r'(?:src|href)=["\']([^"\']*attachments/[^"\']+)["\']', body_html)
+        attachment_map: Dict[str, str] = {}  # old relative path → new URL path
+
+        for ref in attachment_refs:
+            att_path = space_folder + ref if space_folder and not ref.startswith(space_folder) else ref
+            if att_path not in zip_map:
+                att_path = ref
+            if att_path not in zip_map:
+                continue
+
+            try:
+                att_data = zf.read(att_path)
+            except Exception:
+                continue
+
+            original_filename = att_path.rsplit("/", 1)[-1]
+            mime_type = mimetypes.guess_type(original_filename)[0] or "application/octet-stream"
+            file_ext = Path(original_filename).suffix
+            unique_filename = f"{uuid.uuid4().hex}{file_ext}"
+
+            # Save to disk
+            dest_dir = UPLOAD_DIR / str(page.id)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest_path = dest_dir / unique_filename
+            dest_path.write_bytes(att_data)
+
+            attachment = PageAttachment(
+                page_id=page.id,
+                filename=unique_filename,
+                original_filename=original_filename,
+                file_path=str(dest_path.relative_to(Path.cwd()) if dest_path.is_absolute() else dest_path),
+                file_size=len(att_data),
+                mime_type=mime_type,
+                uploaded_by_id=owner_id,
+            )
+            self.db.add(attachment)
+            await self.db.flush()
+            await self.db.refresh(attachment)
+            stats["attachments"] += 1
+
+            # Map old path to new API URL
+            attachment_map[ref] = f"/api/v1/documents/attachments/{attachment.id}/download"
+
+        # Rewrite attachment URLs in page content
+        if attachment_map:
+            updated_html = body_html
+            for old_ref, new_url in attachment_map.items():
+                updated_html = updated_html.replace(old_ref, new_url)
+            page.content = updated_html
+            await self.db.flush()
+
+        return page
+
+    def _parse_confluence_index(self, html: str) -> Tuple[str, List[Dict]]:
+        """Parse index.html to extract space name and hierarchical page tree.
+
+        Returns (space_name, tree) where tree is a list of:
+          {"title": str, "href": str, "children": [...]}
+        """
+        space_name = ""
+        # Extract space name from the <title> tag or the table
+        title_match = re.search(r"<title>([^<]+)</title>", html)
+        if title_match:
+            raw = title_match.group(1).strip()
+            # Confluence titles often have format "SpaceKey (Full Name)"
+            if "(" in raw and raw.endswith(")"):
+                space_name = raw[raw.index("(") + 1:-1].strip()
+            else:
+                space_name = raw
+
+        # Also try the Name row in the table
+        name_match = re.search(r'<th[^>]*>Name</th>\s*<td[^>]*>([^<]+)</td>', html, re.IGNORECASE)
+        if name_match:
+            space_name = name_match.group(1).strip()
+
+        # Parse the nested <ul> page tree under "Available Pages:"
+        # We use a simple regex + stack approach
+        tree = self._parse_nested_ul_tree(html)
+        return space_name, tree
+
+    def _parse_nested_ul_tree(self, html: str) -> List[Dict]:
+        """Parse nested <ul><li><a href="...">title</a><ul>children</ul></li></ul> from index.html.
+
+        Confluence wraps each sibling in its own <ul>, so a single parent <li>
+        may contain multiple <ul> blocks — each child is extend()ed, not replaced.
+        """
+        # Find the "Available Pages" section
+        marker = "Available Pages:"
+        idx = html.find(marker)
+        if idx == -1:
+            idx = html.find("<ul")
+        if idx == -1:
+            return []
+
+        html_slice = html[idx:]
+
+        result: List[Dict] = []
+        stack: List[List[Dict]] = [result]
+
+        tag_pattern = re.compile(r'<(/?)(ul|li|a)(\s[^>]*)?\s*/?>', re.IGNORECASE)
+        link_pattern = re.compile(r'<a\s+href=["\']([^"\']+)["\'][^>]*>([^<]*)</a>', re.IGNORECASE)
+
+        # Pre-build link map: position → (href, title)
+        link_map: Dict[int, Tuple[str, str]] = {}
+        for m in link_pattern.finditer(html_slice):
+            link_map[m.start()] = (m.group(1).strip(), m.group(2).strip())
+
+        for m in tag_pattern.finditer(html_slice):
+            is_close = m.group(1) == '/'
+            tag_name = m.group(2).lower()
+            pos = m.start()
+
+            if tag_name == 'ul' and not is_close:
+                stack.append([])
+            elif tag_name == 'ul' and is_close:
+                if len(stack) > 1:
+                    children = stack.pop()
+                    parent_list = stack[-1]
+                    if parent_list and children:
+                        parent_list[-1]["children"].extend(children)
+                    elif not parent_list and children:
+                        parent_list.extend(children)
+            elif tag_name == 'a' and not is_close and pos in link_map:
+                href, title = link_map[pos]
+                if href and title and not href.startswith("#") and not href.startswith("http"):
+                    node: Dict[str, Any] = {"title": title, "href": href, "children": []}
+                    if stack:
+                        stack[-1].append(node)
+
+        return result
+
+    def _parse_confluence_page(self, html: str, fallback_title: str) -> Tuple[str, str, str, Optional[datetime]]:
+        """Extract (title, body_html, author, created_date) from a Confluence page HTML.
+
+        Strips the Confluence chrome (headers, footers, breadcrumbs) and returns only
+        the #main-content body.
+        """
+        # Title from <span id="title-text">
+        title = fallback_title
+        title_match = re.search(r'<span\s+id="title-text"[^>]*>\s*(.*?)\s*</span>', html, re.DOTALL)
+        if title_match:
+            raw_title = title_match.group(1).strip()
+            # Remove space prefix: "SpaceName : PageTitle" → "PageTitle"
+            if " : " in raw_title:
+                raw_title = raw_title.split(" : ", 1)[1].strip()
+            if raw_title:
+                title = _html_to_text(raw_title)
+
+        # Author
+        author = ""
+        author_match = re.search(r"Created by\s*<span[^>]*>\s*([^<]+)\s*</span>", html)
+        if author_match:
+            author = author_match.group(1).strip()
+
+        # Date
+        created_date = None
+        date_match = re.search(r"(?:Created by.*?on|last updated on)\s+([A-Za-z]{3}\s+\d{1,2},\s+\d{4})", html)
+        if date_match:
+            try:
+                created_date = datetime.strptime(date_match.group(1).strip(), "%b %d, %Y").replace(tzinfo=timezone.utc)
+            except ValueError:
+                pass
+
+        # Body: extract #main-content div
+        body_html = ""
+        content_match = re.search(
+            r'<div\s+id="main-content"[^>]*class="wiki-content[^"]*"[^>]*>(.*?)</div>\s*(?:</div>|\s*<div\s+class="pageSection)',
+            html, re.DOTALL,
+        )
+        if content_match:
+            body_html = content_match.group(1).strip()
+        else:
+            # Broader fallback: anything between main-content markers
+            alt_match = re.search(r'<div\s+id="main-content"[^>]*>(.*?)</div>\s*\n\s*(?:</div>|<div)', html, re.DOTALL)
+            if alt_match:
+                body_html = alt_match.group(1).strip()
+
+        # Clean up Confluence-specific CSS classes (keep the HTML structure)
+        body_html = re.sub(r'\s+class="[^"]{100,}"', '', body_html)  # Strip huge class lists
+        # Fix Confluence table classes to plain tables
+        body_html = body_html.replace('class="confluenceTable"', 'class="table"')
+        body_html = body_html.replace('class="confluenceTh"', '')
+        body_html = body_html.replace('class="confluenceTd"', '')
+
+        return title, body_html, author, created_date
+
+    async def _import_confluence_zip_simple(
+        self, zf: zipfile.ZipFile, names: List[str], owner_id: int,
+    ) -> Dict[str, Any]:
+        """Fallback: import HTML files by folder path when no index.html is found."""
+        stats = {"spaces": 0, "sections": 0, "pages": 0, "attachments": 0, "skipped": 0}
+        html_files = sorted([n for n in names if n.endswith((".html", ".htm")) and "__MACOSX" not in n])
 
         space_cache: Dict[str, int] = {}
         section_cache: Dict[str, int] = {}
 
         for path in html_files:
-            parts = path.replace("\\", "/").split("/")
-            # Skip index files
+            parts = path.split("/")
             fname = parts[-1]
             if fname.lower() in ("index.html", "index.htm"):
                 continue
 
             space_name = parts[0] if len(parts) > 1 else "Confluence Import"
             section_name = parts[1] if len(parts) > 2 else "General"
-            page_title = re.sub(r"\.html?$", "", fname, flags=re.IGNORECASE).replace("-", " ").replace("_", " ")
+            page_title = re.sub(r"_\d+\.html?$", "", fname, flags=re.IGNORECASE)
+            page_title = re.sub(r"\.html?$", "", page_title, flags=re.IGNORECASE).replace("-", " ")
 
-            # Get or create space
             if space_name not in space_cache:
                 sp = await self._get_or_create_space(space_name, owner_id)
                 space_cache[space_name] = sp.id
                 stats["spaces"] += 1
 
-            # Get or create section
             sec_key = f"{space_name}/{section_name}"
             if sec_key not in section_cache:
                 sec = await self._create_section(section_name, space_cache[space_name])
                 section_cache[sec_key] = sec.id
                 stats["sections"] += 1
 
-            # Read content
             try:
-                html_content = zf.read(path).decode("utf-8", errors="replace")
+                raw = zf.read(path).decode("utf-8", errors="replace")
             except Exception:
                 stats["skipped"] += 1
                 continue
 
-            content_text = _html_to_text(html_content)
-            await self._create_page(page_title, html_content, content_text, section_cache[sec_key], owner_id)
+            title, body, _, _ = self._parse_confluence_page(raw, page_title)
+            content_plain = _html_to_text(body)
+            await self._create_page(title, body, content_plain, section_cache[sec_key], owner_id)
             stats["pages"] += 1
 
         await self.db.flush()

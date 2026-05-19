@@ -83,6 +83,8 @@ export const documentsApi = {
     api.post(`/documents/pages/${pageId}/permissions`, { ...data, page_id: pageId }),
   getPermissions: (pageId: number) => api.get(`/documents/pages/${pageId}/permissions`),
   revokePermission: (permissionId: number) => api.delete(`/documents/permissions/${permissionId}`),
+  // Export
+  exportSpaceConfluence: (spaceId: number) => api.get(`/documents/spaces/${spaceId}/export/confluence`, { responseType: 'blob' }),
 };
 
 // --- Work Items ---

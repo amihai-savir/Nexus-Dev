@@ -10,7 +10,7 @@ from app.models.document import Space, Section, Page, PageVersion
 from app.schemas.document import (
     SpaceCreate, SpaceUpdate, SectionCreate, PageCreate, PageUpdate,
 )
-from app.services.ai_service import AIService
+from app.services.ai_service import _chat as ai_chat
 
 
 class DocumentService:
@@ -316,12 +316,11 @@ class DocumentService:
             digest_parts.append(f"- **{p.title}**: {plain}")
         digest = "\n".join(digest_parts)
 
-        ai = AIService()
         system = """You are a technical writer creating an executive summary for a documentation section.
 Write a concise executive summary (3-5 sentences) that captures the key themes and purpose.
 Then add a brief table of contents with one-line descriptions per page.
 Format as HTML with <h3>Executive Summary</h3> and <h3>Contents</h3> sections.
-Keep it professional and informative."""
+Keep it professional and informative. Do NOT wrap in markdown fences."""
 
         user_prompt = f'Section: "{container_name}"\n\nPages:\n{digest}'
-        return await ai.generate_content(user_prompt, context=system)
+        return await ai_chat(system, user_prompt)
