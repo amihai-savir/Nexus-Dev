@@ -13,6 +13,7 @@ from app.api.search import router as search_router
 from app.api.governance import router as governance_router
 from app.api.imports import router as imports_router
 from app.api.ai_assistant import router as ai_router
+from app.api.settings import router as settings_router
 
 
 @asynccontextmanager
@@ -50,6 +51,7 @@ app.include_router(search_router, prefix=API_PREFIX)
 app.include_router(governance_router, prefix=API_PREFIX)
 app.include_router(imports_router, prefix=API_PREFIX)
 app.include_router(ai_router, prefix=API_PREFIX)
+app.include_router(settings_router, prefix=API_PREFIX)
 
 
 @app.get("/")

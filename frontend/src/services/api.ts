@@ -214,6 +214,14 @@ export const aiApi = {
     api.post('/ai/work/suggest-improvements', { title, description: description || '', item_type: itemType || 'story' }),
 };
 
+// --- Settings ---
+export const settingsApi = {
+  getLLMProviders: () => api.get('/settings/llm/providers'),
+  getLLMSettings: () => api.get('/settings/llm'),
+  updateLLMSettings: (data: { provider: string; config: Record<string, string> }) => api.put('/settings/llm', data),
+  testLLMConnection: (data: { provider: string; config: Record<string, string> }) => api.post('/settings/llm/test', data),
+};
+
 // --- Governance ---
 export const governanceApi = {
   getRules: (projectKey?: string) => api.get('/governance/rules', { params: { project_key: projectKey } }),

@@ -50,3 +50,8 @@ frontend/dist/
 
 # Alembic
 alembic/versions/__pycache__/
+
+# Dell-internal files (excluded from public repo)
+# These files require Dell internal network and aia_auth SSO client.
+backend/app/services/llm_providers/dell_aia.py
+backend/requirements-dell.txt

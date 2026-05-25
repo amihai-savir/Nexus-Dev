@@ -149,6 +149,31 @@ cd backend
 python tests/test_api_integration.py
 ```
 
+## AI / LLM Configuration
+
+NexusOps uses a **pluggable LLM provider framework**. Configure your preferred AI provider via **Settings** in the UI (`/settings`).
+
+### Supported Providers
+
+| Provider | Description | Setup |
+|---|---|---|
+| **OpenAI** | GPT-4o, GPT-4o-mini, o1, etc. | Get API key from [platform.openai.com](https://platform.openai.com) |
+| **Anthropic Claude** | Claude Sonnet, Opus, Haiku | Get API key from [console.anthropic.com](https://console.anthropic.com) |
+| **Ollama (Local)** | Run models locally (Llama 3, Mistral, etc.) | Install [Ollama](https://ollama.ai), no API key needed |
+| **Mock (Offline)** | Placeholder responses for demo/testing | No configuration needed |
+
+**Dell Internal Only**: If you're on Dell's network, a Dell AIA provider is also available (requires `aia_auth` SSO client).
+
+### Configuration Steps
+
+1. Navigate to **Settings** (`/settings`) in the UI
+2. Select your provider (OpenAI, Anthropic, Ollama, or Mock)
+3. Enter your API key and model name
+4. Click **Test Connection** to verify
+5. Click **Save Settings**
+
+All AI features (content generation, work item AI, inline editor AI) will use your configured provider.
+
 ## Environment Variables
 
 | Variable | Description | Default |

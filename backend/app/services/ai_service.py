@@ -1,134 +1,19 @@
-"""AI Assistant service using Dell IT AIA GenAI API with SSO authentication.
+"""AI Assistant service — uses pluggable LLM provider framework.
 
-Uses aia_auth package for SSO token generation and OpenAI-compatible client
-pointing to Dell's AIA gateway (https://aia.gateway.dell.com/genai/dev/v1).
+The active provider is configured via Settings API (persisted in DB)
+or falls back to environment variables / mock mode.
+
+Provider implementations live in app/services/llm_providers/.
 """
-import os
-import io
-import re
 import json
 import logging
 import asyncio
-import uuid
-import zipfile
-import functools
-from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
-import certifi
-import httpx
-import requests
-from openai import OpenAI
+from app.services.llm_providers.registry import get_provider, reset_provider
+from app.services.llm_providers.mock_provider import _mock_response
 
 logger = logging.getLogger("nexusops.ai")
-
-# ── Python 3.13 cgi compatibility ────────────────────────────────
-try:
-    import cgi  # noqa: F401
-except ImportError:
-    try:
-        import legacy_cgi as cgi
-        import sys
-        sys.modules['cgi'] = cgi
-    except ImportError:
-        pass
-
-# ── aia_auth SSO import ──────────────────────────────────────────
-try:
-    from aia_auth import auth as aia_auth
-    AIA_AUTH_AVAILABLE = True
-except ImportError:
-    AIA_AUTH_AVAILABLE = False
-    logger.warning("aia_auth not installed — AI features will use mock mode")
-
-
-# ── SSO Auth Provider (httpx.Auth) ───────────────────────────────
-class SSOAuthProvider(httpx.Auth):
-    """Generate a fresh SSO bearer token on every request."""
-
-    def __init__(self):
-        self.aia_auth_available = AIA_AUTH_AVAILABLE
-        self.correlation_id = os.urandom(16).hex()
-
-    def auth_flow(self, request):
-        if not self.aia_auth_available:
-            token = "mock_token_aia_auth_not_available"
-        else:
-            try:
-                access_token = aia_auth.sso()
-                token = access_token.token
-                logger.info(f"[SSO] Fresh token generated (expires: {getattr(access_token, 'exp', 'unknown')})")
-            except Exception as e:
-                logger.error(f"SSO token generation failed: {e}")
-                raise
-        request.headers["Authorization"] = f"Bearer {token}"
-        request.headers["Content-Type"] = "application/json"
-        request.headers["accept"] = "*/*"
-        request.headers["x-correlation-id"] = self.correlation_id
-        yield request
-
-
-# ── Dell Certificate Helper ──────────────────────────────────────
-def _update_certifi_with_dell_certs():
-    """Download Dell root/issuing CAs and append to certifi bundle."""
-    url = "https://pki.dell.com//Dell%20Technologies%20PKI%202018%20B64_PEM.zip"
-    try:
-        resp = requests.get(url, timeout=15)
-        resp.raise_for_status()
-        cert_path = certifi.where()
-        with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
-            root = z.read("Dell Technologies Root Certificate Authority 2018.pem").decode()
-            issuing = z.read("Dell Technologies Issuing CA 101_new.pem").decode()
-        with open(cert_path, "a") as f:
-            f.write("\n" + root + "\n" + issuing + "\n")
-        logger.info("Dell certificates added to certifi bundle")
-    except Exception as e:
-        logger.warning(f"Could not update certifi with Dell certs: {e}")
-
-
-# ── Module-level client initialisation ───────────────────────────
-_client: Optional[OpenAI] = None
-_llm_available = False
-
-AIA_BASE_URL = os.getenv(
-    "AIA_BASE_URL", "https://aia.gateway.dell.com/genai/dev/v1"
-)
-AIA_MODEL = os.getenv("AIA_MODEL", "gpt-oss-20b")
-AIA_REASONING = os.getenv("AIA_REASONING_EFFORT", "low")
-USE_SSO = os.getenv("USE_SSO", "true").lower() == "true"
-
-
-# Thread pool for running sync OpenAI calls off the event loop
-_executor = ThreadPoolExecutor(max_workers=4)
-LLM_TIMEOUT = 45  # seconds – max time for a single LLM call
-HTTP_TIMEOUT = 30  # seconds – httpx connect + read timeout
-
-
-def _init_llm_client():
-    """Lazy-initialise the Dell GenAI OpenAI-compatible client."""
-    global _client, _llm_available  # noqa: PLW0603
-    if _client is not None:
-        return
-    try:
-        _update_certifi_with_dell_certs()
-        auth = SSOAuthProvider()
-        http_client = httpx.Client(
-            auth=auth,
-            verify=certifi.where(),
-            timeout=httpx.Timeout(HTTP_TIMEOUT, connect=10),
-        )
-        _client = OpenAI(
-            base_url=AIA_BASE_URL,
-            http_client=http_client,
-            api_key="",  # managed by SSOAuthProvider
-        )
-        _llm_available = True
-        logger.info(f"Dell AIA LLM client ready — model={AIA_MODEL}")
-    except Exception as e:
-        logger.error(f"Failed to init AIA LLM client: {e}")
-        _client = None
-        _llm_available = False
-
 
 # ── Rate-limit retry helper ──────────────────────────────────────
 MAX_RETRIES = 5
@@ -136,37 +21,50 @@ INITIAL_DELAY = 5
 MAX_DELAY = 60
 
 
-def _sync_chat(system: str, user: str) -> str:
-    """Synchronous LLM call — runs in thread pool to avoid blocking event loop."""
-    completion = _client.chat.completions.create(
-        model=AIA_MODEL,
-        extra_body={"reasoning_effort": AIA_REASONING},
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-        stream=False,
-    )
-    content = completion.choices[0].message.content
-    return (content or "").strip()
+async def _load_provider():
+    """Load provider config from DB and return the active provider instance.
+
+    Uses a lightweight async import to avoid circular deps at module level.
+    Falls back to mock if DB is unavailable or no provider configured.
+    """
+    try:
+        from app.core.database import async_session
+        from app.models.settings import AppSetting
+        from sqlalchemy import select
+
+        async with async_session() as session:
+            result = await session.execute(select(AppSetting).where(AppSetting.key == "llm.provider"))
+            row = result.scalar_one_or_none()
+            provider_key = row.value if row else None
+
+            config = {}
+            result2 = await session.execute(select(AppSetting).where(AppSetting.key == "llm.config"))
+            row2 = result2.scalar_one_or_none()
+            if row2:
+                config = json.loads(row2.value)
+
+        return get_provider(provider_key, config)
+    except Exception as e:
+        logger.debug(f"Could not load provider from DB ({e}) — using default")
+        return get_provider()
 
 
 async def _chat(system: str, user: str, retry: int = 0) -> str:
-    """Send a chat completion request with timeout + exponential-backoff retry."""
-    _init_llm_client()
-    if not _llm_available or _client is None:
-        logger.warning("LLM unavailable — returning mock response")
+    """Send a chat completion request via the active LLM provider.
+
+    Includes timeout fallback, exponential-backoff retry on rate limits,
+    and graceful fallback to mock on connection errors.
+    """
+    provider = await _load_provider()
+
+    if not provider.is_available():
+        logger.warning(f"Provider {provider.display_name} unavailable — using mock")
         return _mock_response(user)
 
     try:
-        loop = asyncio.get_event_loop()
-        result = await asyncio.wait_for(
-            loop.run_in_executor(_executor, functools.partial(_sync_chat, system, user)),
-            timeout=LLM_TIMEOUT,
-        )
-        return result
+        return await provider.chat(system, user)
     except asyncio.TimeoutError:
-        logger.warning(f"LLM call timed out after {LLM_TIMEOUT}s — falling back to mock")
+        logger.warning("LLM call timed out — falling back to mock")
         return _mock_response(user)
     except Exception as e:
         err = str(e)
@@ -184,55 +82,9 @@ async def _chat(system: str, user: str, retry: int = 0) -> str:
         raise
 
 
-def _mock_response(user_prompt: str) -> str:
-    """Fallback when aia_auth / Dell API not available."""
-    lower = user_prompt.lower()
-
-    # Work-item AI mocks
-    if "item type:" in lower and "title:" in lower:
-        title = user_prompt.split("Title:")[-1].strip().split("\n")[0]
-        return json.dumps({
-            "description": f"As a user, I want to {title.lower()}, so that the system is improved.",
-            "acceptance_criteria": f"Given the system is running\nWhen I {title.lower()}\nThen the expected outcome occurs",
-            "definition_of_done": ["Code reviewed", "Unit tests pass", "Documentation updated"],
-            "story_points_suggestion": 5,
-        })
-    if "decompose" in lower:
-        title = user_prompt.split(":")[-1].strip().split("\n")[0]
-        return json.dumps([
-            {"title": f"Research for {title}", "description": "Investigate options and document findings.", "story_points_suggestion": 3},
-            {"title": f"Implement core {title}", "description": "Build the main functionality.", "story_points_suggestion": 5},
-            {"title": f"Test {title}", "description": "Write tests and verify behavior.", "story_points_suggestion": 3},
-            {"title": f"Document {title}", "description": "Update docs and runbooks.", "story_points_suggestion": 2},
-        ])
-    if "acceptance criteria" in lower or "given" in lower:
-        return ("Given the system is in default state\nWhen the user performs the action\nThen the expected result is observed\n\n"
-                "Given an edge case scenario\nWhen unexpected input is provided\nThen the system handles it gracefully")
-    if "hierarchy" in lower and "analyze" in lower:
-        return json.dumps({"valid": True, "issues": [], "suggestions": ["Consider adding acceptance criteria to all stories."]})
-    if "review the work item" in lower or "suggest improvements" in lower:
-        title = user_prompt.split("Title:")[-1].strip().split("\n")[0] if "Title:" in user_prompt else "Untitled"
-        return json.dumps({
-            "improved_title": f"[Improved] {title}",
-            "improved_description": f"Improved description for: {title}",
-            "suggestions": ["Add acceptance criteria", "Break down into smaller tasks", "Define clear done criteria"],
-        })
-
-    # Document editor mocks
-    if "enhance" in lower or "improve" in lower:
-        return "<p><em>(AI-enhanced placeholder)</em> The selected content has been polished for clarity and flow.</p>"
-    if "rewrite" in lower:
-        return "<p><em>(AI-rewritten placeholder)</em> Content rewritten in the requested style.</p>"
-    if "summarize" in lower or "summary" in lower:
-        return "This is a placeholder summary of the provided content."
-    if "title" in lower:
-        return "Suggested Title Placeholder"
-    return "<p><em>(AI placeholder)</em> This is a mock response. Configure aia_auth for real AI.</p>"
-
-
 # ── Public AI Service ────────────────────────────────────────────
 class AIService:
-    """Content AI service backed by Dell IT AIA GenAI."""
+    """Content AI service — uses pluggable LLM provider framework."""
 
     SYSTEM_EDITOR = """You are an expert writing assistant inside a rich-text document editor.
 You receive HTML content from the user's document and an instruction.

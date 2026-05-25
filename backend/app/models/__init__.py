@@ -8,6 +8,7 @@ from app.models.work_item import (
 from app.models.github import GitHubRepo, GitHubPR, GitHubCommit, GitHubBranch
 from app.models.link import EntityLink
 from app.models.rule import GovernanceRule, GovernanceAlert
+from app.models.settings import AppSetting
 
 __all__ = [
     "User",
@@ -18,4 +19,5 @@ __all__ = [
     "GitHubRepo", "GitHubPR", "GitHubCommit", "GitHubBranch",
     "EntityLink",
     "GovernanceRule", "GovernanceAlert",
+    "AppSetting",
 ]

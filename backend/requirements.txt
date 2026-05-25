@@ -1,10 +1,10 @@
-# Dell AIA GenAI
---extra-index-url https://artifacts.dell.com:443/artifactory/api/pypi/agtsdk-1007569-pypi-prd-local/simple/
---trusted-host artifacts.dell.com
-aia-auth-client
+# LLM Providers (public)
 openai>=1.3.0
+anthropic>=0.18.0  # optional, for Anthropic Claude provider
 certifi>=2023.7.22
 requests>=2.31.0
+
+# For Dell-internal AIA provider, install: pip install -r requirements-dell.txt
 
 # Web Framework
 fastapi==0.115.6
