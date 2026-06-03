@@ -206,6 +206,7 @@ Once running, visit:
 | **Data Export** | ✅ Confluence-compatible HTML ZIP export | ✅ Export button per space | ✅ |
 | **Enhanced Documents** | ✅ Rich editor, hierarchy, attachments, permissions | ✅ TipTap editor + tree view + file uploads | ⏳ |
 | **AI Assistant** | ✅ Dell AIA GenAI (SSO) + mock fallback — editor AI + work-item AI | ✅ Inline editor AI + work-item AI panel | ✅ |
+| **Live Integrations** | ✅ Confluence + Jira + GitHub PAT — bi-directional sync, dashboard feed, markdown recommendations | ✅ Integrations page with token config, browse, sync, push | ⏳ |
 
 **55/55 backend integration tests passing** (29 core + 26 import).
 
@@ -278,6 +279,39 @@ Export spaces as Confluence-compatible HTML ZIP for migration back to Confluence
 - `SpaceKey/styles/site.css` — basic CSS for readability
 - Round-trip tested: export → re-import preserves all pages, hierarchy, and attachments
 
+### Live Integrations — Confluence, Jira & GitHub (v0.7.0)
+
+NexusOps can connect to your existing Confluence, Jira, and GitHub instances via API tokens for **live, bi-directional sync**.
+
+| Integration | What You Get |
+|---|---|
+| **Confluence** | Browse spaces & pages, pull pages into NexusOps wiki, edit locally, push changes back to Confluence |
+| **Jira** | Browse projects & issues, sync issues into NexusOps work items, edit locally, push updates back to Jira |
+| **GitHub** | List repos via PAT, scan for `.md` files, recommend importing them as wiki docs, unified activity feed |
+
+**Setup:**
+1. Go to **Integrations** (`/integrations`) in the sidebar
+2. Enter your Atlassian email + API token (from [id.atlassian.com](https://id.atlassian.com)) or GitHub PAT
+3. Click **Test Connection** to verify
+4. Browse remote content and click **Sync** to pull into NexusOps
+
+**Key Features:**
+- **Encrypted token storage** — tokens are encrypted with Fernet (AES) using the app's SECRET_KEY
+- **Bi-directional sync** — pull from origin, edit in NexusOps, push back
+- **Unified Dashboard Feed** — see recent updates from all connected tools in one place
+- **Markdown Recommendations** — scan GitHub repos for `.md` files and import them as rich wiki docs
+- **Per-user tokens** — each user configures their own credentials; no shared service accounts needed
+
+**API Endpoints:**
+
+| Category | Endpoints |
+|---|---|
+| **Token Management** | `GET /integrations/status`, `POST /integrations/tokens`, `DELETE /integrations/tokens/{type}`, `POST /integrations/test/{type}` |
+| **Confluence** | `GET /integrations/confluence/spaces`, `GET /integrations/confluence/spaces/{key}/pages`, `POST /integrations/confluence/sync-page`, `POST /integrations/confluence/push-page` |
+| **Jira** | `GET /integrations/jira/projects`, `GET /integrations/jira/projects/{key}/issues`, `POST /integrations/jira/sync-issue`, `POST /integrations/jira/push-item` |
+| **GitHub** | `GET /integrations/github/repos`, `POST /integrations/github/scan-markdown`, `GET /integrations/github/markdown-recommendations`, `POST /integrations/github/import-markdown` |
+| **Dashboard** | `GET /integrations/dashboard-feed` |
+
 ### Work Items AI Features (v0.6.0)
 
 | Feature | Endpoint | Description |
@@ -295,7 +329,8 @@ All AI features gracefully fall back to mock responses when Dell AIA is unavaila
 ### Backend (Python)
 - FastAPI 0.115, SQLAlchemy 2.0, asyncpg, aiosqlite
 - python-jose (JWT), passlib + bcrypt (auth)
-- httpx (GitHub API), python-slugify
+- httpx (GitHub + Confluence + Jira API), python-slugify
+- cryptography (Fernet encryption for integration tokens)
 - pydantic 2.10, pydantic-settings
 - openai (Dell AIA GenAI client), certifi
 

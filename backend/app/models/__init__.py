@@ -9,6 +9,9 @@ from app.models.github import GitHubRepo, GitHubPR, GitHubCommit, GitHubBranch
 from app.models.link import EntityLink
 from app.models.rule import GovernanceRule, GovernanceAlert
 from app.models.settings import AppSetting
+from app.models.integration import (
+    IntegrationToken, SyncedConfluencePage, SyncedJiraIssue, MarkdownRecommendation,
+)
 
 __all__ = [
     "User",
@@ -20,4 +23,5 @@ __all__ = [
     "EntityLink",
     "GovernanceRule", "GovernanceAlert",
     "AppSetting",
+    "IntegrationToken", "SyncedConfluencePage", "SyncedJiraIssue", "MarkdownRecommendation",
 ]

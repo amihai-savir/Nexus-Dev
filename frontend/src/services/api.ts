@@ -222,6 +222,36 @@ export const settingsApi = {
   testLLMConnection: (data: { provider: string; config: Record<string, string> }) => api.post('/settings/llm/test', data),
 };
 
+// --- Integrations ---
+export const integrationsApi = {
+  // Status & tokens
+  getStatus: () => api.get('/integrations/status'),
+  saveToken: (data: { integration_type: string; token: string; base_url?: string; username?: string }) =>
+    api.post('/integrations/tokens', data),
+  deleteToken: (type: string) => api.delete(`/integrations/tokens/${type}`),
+  testConnection: (type: string) => api.post(`/integrations/test/${type}`),
+  // Confluence
+  confluenceSpaces: () => api.get('/integrations/confluence/spaces'),
+  confluencePages: (spaceKey: string) => api.get(`/integrations/confluence/spaces/${spaceKey}/pages`),
+  confluencePageContent: (pageId: string) => api.get(`/integrations/confluence/pages/${pageId}`),
+  confluenceSyncPage: (pageId: string) => api.post('/integrations/confluence/sync-page', { confluence_page_id: pageId }),
+  confluencePushPage: (nexusopsPageId: number) => api.post('/integrations/confluence/push-page', { nexusops_page_id: nexusopsPageId }),
+  // Jira
+  jiraProjects: () => api.get('/integrations/jira/projects'),
+  jiraIssues: (projectKey: string) => api.get(`/integrations/jira/projects/${projectKey}/issues`),
+  jiraIssueDetail: (issueKey: string) => api.get(`/integrations/jira/issues/${issueKey}`),
+  jiraSyncIssue: (issueKey: string, projectKey?: string) =>
+    api.post('/integrations/jira/sync-issue', { issue_key: issueKey, project_key: projectKey || 'NX' }),
+  jiraPushItem: (workItemId: number) => api.post('/integrations/jira/push-item', { work_item_id: workItemId }),
+  // GitHub
+  githubRepos: () => api.get('/integrations/github/repos'),
+  githubScanMarkdown: (repoFullName: string) => api.post('/integrations/github/scan-markdown', { repo_full_name: repoFullName }),
+  githubMarkdownRecommendations: () => api.get('/integrations/github/markdown-recommendations'),
+  githubImportMarkdown: (recommendationId: number) => api.post('/integrations/github/import-markdown', { recommendation_id: recommendationId }),
+  // Dashboard feed
+  dashboardFeed: () => api.get('/integrations/dashboard-feed'),
+};
+
 // --- Governance ---
 export const governanceApi = {
   getRules: (projectKey?: string) => api.get('/governance/rules', { params: { project_key: projectKey } }),

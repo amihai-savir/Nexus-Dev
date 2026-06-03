@@ -13,6 +13,7 @@ import GovernancePage from './pages/GovernancePage';
 import GitHubPage from './pages/GitHubPage';
 import ImportPage from './pages/ImportPage';
 import SettingsPage from './pages/SettingsPage';
+import IntegrationsPage from './pages/IntegrationsPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -91,6 +92,7 @@ export default function App() {
                 <Route path="/github" element={<GitHubPage />} />
                 <Route path="/import" element={<ImportPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/integrations" element={<IntegrationsPage />} />
               </Routes>
             </Layout>
           </ProtectedRoute>

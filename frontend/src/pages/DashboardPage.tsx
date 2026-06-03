@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   FileText, Kanban, GitPullRequest, Link2, Shield,
-  AlertTriangle, TrendingUp, Activity
+  AlertTriangle, TrendingUp, Activity, Plug, Github,
+  RefreshCw,
 } from 'lucide-react';
-import { governanceApi, workApi, githubApi } from '../services/api';
+import { governanceApi, workApi, githubApi, integrationsApi } from '../services/api';
 
 export default function DashboardPage() {
   const { data: health } = useQuery({
@@ -22,6 +23,13 @@ export default function DashboardPage() {
     queryKey: ['unlinked-prs'],
     queryFn: () => githubApi.getUnlinkedPRs().then((r) => r.data),
     retry: false,
+  });
+
+  const { data: feed } = useQuery({
+    queryKey: ['integration-feed'],
+    queryFn: () => integrationsApi.dashboardFeed().then((r) => r.data),
+    retry: false,
+    staleTime: 60_000,
   });
 
   const stats = [
@@ -165,6 +173,38 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Integration Activity Feed */}
+      {feed && feed.items && feed.items.length > 0 && (
+        <div className="card mt-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
+            <Plug className="w-5 h-5 text-indigo-600" />
+            Integration Activity Feed
+            <div className="flex gap-1 ml-auto">
+              {feed.confluence_connected && <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Confluence</span>}
+              {feed.jira_connected && <span className="text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">Jira</span>}
+              {feed.github_connected && <span className="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded-full">GitHub</span>}
+            </div>
+          </h3>
+          <div className="space-y-3">
+            {feed.items.slice(0, 10).map((item: any, i: number) => (
+              <div key={i} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
+                <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                  item.source === 'confluence' ? 'bg-blue-500' :
+                  item.source === 'jira' ? 'bg-indigo-500' : 'bg-gray-700'
+                }`} />
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-medium text-gray-900 truncate block">{item.title}</span>
+                  {item.subtitle && <span className="text-xs text-gray-500">{item.subtitle}</span>}
+                </div>
+                <span className="text-xs text-gray-400 flex-shrink-0">
+                  {item.updated ? new Date(item.updated).toLocaleDateString() : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
